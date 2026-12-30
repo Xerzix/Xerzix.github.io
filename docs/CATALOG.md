@@ -2,6 +2,8 @@
 
 Every title on the front page is one entry in **`data/library.json`**. Edit that file and reload: there is nothing to build. The same file feeds GitHub Pages and, on a new database, the Lumina server.
 
+For thousands more titles on Movies, TV Shows and Search, set up the full catalog: `docs/CATALOG_SERVICE.md`.
+
 The entries are placeholders. They have artwork and details, and no video until you add one.
 
 ## Connect your video

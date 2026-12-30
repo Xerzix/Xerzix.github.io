@@ -44,6 +44,8 @@ const fake = createServer((req, res) => {
   if (p === '/3/discover/movie') {
     return send(200, pageOf([movie(400, `Genre ${url.searchParams.get('with_genres')} by ${url.searchParams.get('sort_by')}`)], page));
   }
+  if (p === '/3/discover/tv') return send(200, pageOf([show(500, [...url.searchParams].filter(([k]) => k !== 'api_key').map(([k, x]) => `${k}=${x}`).join('&'))], page, 800));
+  if (p === '/3/tv/2/season/1') return send(200, { season_number: 1, name: 'Season 1', air_date: '2024-04-01', episodes: [{ episode_number: 1, name: 'Dusk', overview: 'First.', air_date: '2024-04-01', runtime: 44, still_path: '/s.jpg' }] });
   if (p === '/3/search/multi') {
     const q = url.searchParams.get('query');
     return send(200, q === 'nothing' ? pageOf([], 1, 0) : pageOf([{ ...movie(1, 'Sintel'), media_type: 'movie' }], page, 2));
@@ -179,6 +181,28 @@ test('genres and discover-by-genre', async () => {
   assert.equal(byGenre.status, 200);
   assert.equal(byGenre.body.items[0].title, 'Genre 28 by vote_average.desc');
   assert.equal((await anon.get('/api/tmdb/movie/discover')).status, 422, 'a genre is required');
+});
+
+test('browse pages through a list with a genre, years and a sort, without needing any of them', async () => {
+  useKey();
+  reset();
+  const all = await anon.get('/api/tmdb/tv/browse');
+  assert.equal(all.status, 200);
+  assert.equal(all.body.totalPages, 500, '800 pages reported, 500 reachable');
+  assert.equal(all.body.totalResults, 16_000);
+  const some = await anon.get('/api/tmdb/tv/browse?list=classics&genre=18&sort=oldest&from=1960&to=1969&page=3');
+  const sent = new URLSearchParams(some.body.items[0].title);
+  assert.deepEqual([sent.get('with_genres'), sent.get('sort_by'), sent.get('first_air_date.gte'), sent.get('first_air_date.lte'), sent.get('page')], ['18', 'first_air_date.asc', '1960-01-01', '1969-12-31', '3']);
+  for (const bad of ['list=nope', 'sort=nope', 'page=501', 'genre=x', 'from=12']) assert.equal((await anon.get(`/api/tmdb/tv/browse?${bad}`)).status, 422, bad);
+});
+
+test('a season lists its episodes', async () => {
+  useKey();
+  reset();
+  const res = await anon.get('/api/tmdb/tv/2/season/1');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.episodes, [{ number: 1, name: 'Dusk', overview: 'First.', airDate: '2024-04-01', runtimeMin: 44, still: 'https://image.tmdb.org/t/p/w300/s.jpg' }]);
+  assert.equal((await anon.get('/api/tmdb/tv/2/season/99')).status, 404);
 });
 
 test('search returns paged results, an empty page for no matches, and validates the query', async () => {

@@ -13,6 +13,7 @@ import { titleCard } from '../ui/card.js';
 import { icon } from '../ui/icons.js';
 import { button, emptyState, errorState, linkButton, loading, segmented } from '../ui/components.js';
 import { chipGroup, sortSelect } from './browse.js';
+import { canSearchFull, hasFullCatalog } from '../core/full-catalog.js';
 
 const PAGE_SIZE = 24;
 const SORTS = [
@@ -51,7 +52,7 @@ export default async function render(ctx) {
   const state = { q: parsed.q, sort: parsed.sort && parsed.sort !== 'relevance' ? parsed.sort : '', filters: { ...parsed.filters }, page: 1 };
 
   // Filter options come from the whole (visible) catalog so every choice can match something.
-  const [genreRes, all] = await Promise.all([api.catalog.genres(), api.catalog.search({ pageSize: 1 })]);
+  const [genreRes, all, full] = await Promise.all([api.catalog.genres(), api.catalog.search({ pageSize: 1 }), hasFullCatalog()]);
   const facets = all.facets || {};
   const genres = genreRes.genres || [];
   const currentYear = new Date().getFullYear();
@@ -85,6 +86,27 @@ export default async function render(ctx) {
   const chipsRow = h('div', { class: 'lm-srch__active', role: 'group', 'aria-label': 'Active filters' });
   const results = h('div', { class: 'lm-srch__results' });
   const status = h('p', { class: 'lm-srch__status', role: 'status' });
+  // Below Lumina's own results: every match in the full catalogue, page by page.
+  const beyond = h('div', { class: 'lm-srch__beyond' });
+  let beyondFor = null;
+  let beyondRun = null;
+  async function searchBeyond(found) {
+    if (!full) return;
+    const wanted = JSON.stringify([state.q.trim(), state.sort, state.filters, !!found]);
+    if (wanted === beyondFor) return;
+    beyondFor = wanted;
+    beyondRun?.abort();
+    beyondRun = new AbortController();
+    const { signal } = beyondRun;
+    const { fullResults } = await import('./search-full.js');
+    if (signal.aborted) return;
+    beyond.replaceChildren(...[await fullResults({ q: state.q.trim(), filters: state.filters, sort: state.sort, found, signal }).catch(() => null)].filter(Boolean));
+  }
+  const clearBeyond = () => {
+    beyondFor = null;
+    beyondRun?.abort();
+    beyond.replaceChildren();
+  };
 
   const advancedCount = () => {
     const f = state.filters;
@@ -223,6 +245,7 @@ export default async function render(ctx) {
     if (!hasCriteria()) {
       status.textContent = '';
       results.replaceChildren(startState());
+      clearBeyond();
       return;
     }
     // A fresh search always starts at page 1; "Load more" asks for the page after the last one
@@ -251,6 +274,12 @@ export default async function render(ctx) {
         updateMore(r);
         nodes[0]?.querySelector('.lm-card__link')?.focus();
         announce(`Showing ${grid.children.length} of ${r.total}`);
+        return;
+      }
+      searchBeyond(r.total);
+      if (!r.items.length && full && canSearchFull(state.filters)) {
+        // The full catalogue answers instead; it says so itself when it has nothing either.
+        results.replaceChildren(...[r.didYouMean ? didYouMean(r.didYouMean) : null].filter(Boolean));
         return;
       }
       if (!r.items.length) {
@@ -357,12 +386,13 @@ export default async function render(ctx) {
     input.focus();
   });
   // Choosing a result counts as a search worth remembering.
-  results.addEventListener('click', (e) => {
+  for (const area of [results, beyond]) area.addEventListener('click', (e) => {
     if (e.target.closest('.lm-card a, .lm-card button') && state.q.trim()) rememberSearch(state.q);
   });
   ctx.onDestroy(() => {
     liveSearch.cancel();
     controller?.abort();
+    beyondRun?.abort();
   });
 
   syncTmdbLink();
@@ -385,7 +415,8 @@ export default async function render(ctx) {
     panel,
     chipsRow,
     status,
-    results);
+    results,
+    beyond);
 
   run();
   // The header's search button leads here on phones, so start typing straight away.

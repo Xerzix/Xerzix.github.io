@@ -34,6 +34,8 @@ export const ROUTES = [
   { path: '/explore/genre/:type/:genre', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'Explore' },
   { path: '/explore/title/:type/:id', load: () => import('./views/tmdb-title.js'), title: '', page: 'title', server: true, feature: 'Explore' },
   { path: '/explore/:list', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'Explore' },
+  // Titles of the full catalogue that are not in Lumina's own (js/core/full-catalog.js).
+  { path: '/catalog/:type/:id', load: () => import('./views/tmdb-title.js'), title: '', page: 'title' },
   { path: '/title/:id', load: () => import('./views/title.js'), title: '', page: 'title' },
   { path: '/watch/:id', load: () => import('./views/watch.js'), title: 'Watching', page: 'watch', layout: 'immersive' },
   { path: '/search', load: () => import('./views/search.js'), title: 'Search', page: 'search' },

@@ -190,6 +190,28 @@ function searchBox() {
     ]);
   }
 
+  /** Adds a few matches from the full catalogue once typing pauses. */
+  const moreSuggestions = debounce(async (q, nodes, all) => {
+    if (q.length < 2 || nodes.length >= 6) return;
+    const { hasFullCatalog, ownTitles } = await import('../core/full-catalog.js');
+    if (!(await hasFullCatalog())) return;
+    const [{ items }, films, shows] = await Promise.all([api.tmdb.search({ q }), ownTitles('movie'), ownTitles('series')]).catch(() => [{ items: [] }]);
+    // Too late: something else has been typed, or an entry is being chosen.
+    if (input.value.trim() !== q || panel.hidden || active >= 0) return;
+    const fresh = items.filter((i) => !(i.type === 'tv' ? shows : films).match(i)).slice(0, 6 - nodes.length);
+    if (!fresh.length) return;
+    setOptions([...nodes, ...fresh.map((i) => option(i.title, [i.year, i.type === 'tv' ? 'Series' : 'Movie'].filter(Boolean).join(' · '), {
+      thumb: i.poster ? i.poster.src.replace('/w342/', '/w185/') : null,
+      iconName: 'film',
+      onChoose: () => {
+        close();
+        input.blur();
+        rememberSearch(i.title);
+        navigate(`/catalog/${i.type}/${i.id}`);
+      },
+    })), all]);
+  }, 250);
+
   const suggest = debounce(async (q) => {
     controller?.abort();
     controller = new AbortController();
@@ -207,8 +229,9 @@ function searchBox() {
           else navigate(`/search?q=${encodeURIComponent(s.label)}`);
         },
       }));
-      nodes.push(option(`Search for “${q}”`, 'See all results', { iconName: 'search', onChoose: () => submit(q) }));
-      setOptions(nodes);
+      const all = option(`Search for “${q}”`, 'See all results', { iconName: 'search', onChoose: () => submit(q) });
+      setOptions([...nodes, all]);
+      moreSuggestions(q, nodes, all);
     } catch (err) {
       if (err.name !== 'AbortError') setOptions([option(`Search for “${q}”`, null, { onChoose: () => submit(q) })]);
     }

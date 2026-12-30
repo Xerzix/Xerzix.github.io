@@ -1,0 +1,17 @@
+# Lumina catalog service. Set-up steps: docs/CATALOG_SERVICE.md.
+# Everything in this file is public. The TMDB credential is set with `npx wrangler secret put`.
+name = "lumina-catalog"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://xerzix.github.io"
+
+# Keeps one visitor from using up everyone's requests. Cached answers do not count.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 240
+  period = 60

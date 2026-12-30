@@ -184,8 +184,10 @@ export function createServerBackend() {
       popular: (type, q, opts) => get(`/api/tmdb/${enc(type)}/popular`, q, opts),
       topRated: (type, q, opts) => get(`/api/tmdb/${enc(type)}/top-rated`, q, opts),
       discover: (type, q, opts) => get(`/api/tmdb/${enc(type)}/discover`, q, opts),
+      browse: (type, q, opts) => get(`/api/tmdb/${enc(type)}/browse`, q, opts),
       search: (q, opts) => get('/api/tmdb/search', q, opts),
       details: (type, id, opts) => get(`/api/tmdb/${enc(type)}/${enc(id)}`, undefined, opts),
+      season: (id, number, opts) => get(`/api/tmdb/tv/${enc(id)}/season/${enc(number)}`, undefined, opts),
     },
     velvia: {
       status: () => get('/api/velvia/status'),

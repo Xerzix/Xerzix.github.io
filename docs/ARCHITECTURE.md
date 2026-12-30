@@ -14,6 +14,8 @@ js/core/              framework-free helpers; files marked "shared" also run on 
   search.js similarity.js home-rows.js contrast.js   (shared with the server)
   library.js front-page.js   data/library.json → titles, media and the front-page rows (shared)
   library-stream.js   reads library.json while it downloads; video-source.js   what a videoSource can be (shared)
+  tmdb-catalog.js catalog-feed.js full-catalog.js   the full catalogue (first one shared), and joining it with Lumina's own titles
+js/api/remote-catalog.js  the full catalogue on static hosting, through workers/catalog
 js/api/client.js      api.<area>.<method>(); ApiError, ServerRequiredError
 js/api/static-backend.js  Preview mode (static hosting) backend
 js/ui/                components.js card.js carousel.js hero.js header.js footer.js icons.js avatars.js panels/
@@ -30,6 +32,7 @@ server/               Node ≥ 22.13, zero runtime dependencies
   routes/             auto-loaded: export default function register(app, { db, services, config })
   seed/               catalog seed + Preview snapshot export
 data/                 library.json (front-page catalog, docs/CATALOG.md), playback.json (public playback settings), seed/catalog.seed.json (source), catalog.json (public snapshot for Preview mode)
+workers/catalog/      catalog service for static hosting (Cloudflare Worker): holds the TMDB credential (docs/CATALOG_SERVICE.md)
 workers/playback/     playback service for static hosting (Cloudflare Worker): checks the viewer, signs video addresses
 media/                public Lumina Originals (HLS ladders)
 content/legal/        draft legal documents (HTML fragments, trusted, same-origin)

@@ -4,7 +4,10 @@
 //
 // The mapping functions are pure and unit-tested with fixture JSON (tests/unit/tmdb.test.js).
 import { AGE_RATINGS } from '../../../js/core/ratings.js';
+import { movieCertification, tvCertification } from '../../../js/core/tmdb-catalog.js';
 import { HttpError } from '../../lib/errors.js';
+
+export { movieCertification, tvCertification };
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGE = 'https://image.tmdb.org/t/p';
@@ -25,21 +28,6 @@ export function mapGenres(genres = []) {
   const out = [];
   for (const g of genres) for (const name of GENRE_SPLIT[g.name] || [g.name]) if (name && !out.includes(name)) out.push(name);
   return out;
-}
-
-/** US certification for a movie (release_dates) — prefers theatrical, then any dated release. */
-export function movieCertification(details) {
-  const us = details.release_dates?.results?.find((r) => r.iso_3166_1 === 'US');
-  if (!us) return null;
-  const dates = [...(us.release_dates || [])].sort((a, b) => (a.type === 3 ? -1 : 0) - (b.type === 3 ? -1 : 0));
-  const cert = dates.map((d) => (d.certification || '').trim()).find(Boolean);
-  return cert || null;
-}
-
-/** US TV Parental Guidelines rating for a series (content_ratings). */
-export function tvCertification(details) {
-  const us = details.content_ratings?.results?.find((r) => r.iso_3166_1 === 'US');
-  return us?.rating?.trim() || null;
 }
 
 /**

@@ -7,6 +7,7 @@ import { cardGrid, carousel } from '../ui/carousel.js';
 import { titleCard } from '../ui/card.js';
 import { icon } from '../ui/icons.js';
 import { button, emptyState, errorState, linkButton, loading, sectionHead, segmented } from '../ui/components.js';
+import { hasFullCatalog } from '../core/full-catalog.js';
 
 const PAGE_SIZE = 24;
 
@@ -328,12 +329,19 @@ async function trending(ctx) {
   return page;
 }
 
+/** Movies or TV Shows: the full catalogue when there is one, else Lumina's own titles. */
+async function browse(ctx, type) {
+  if (!(await hasFullCatalog())) return catalogBrowse(ctx, type);
+  const { default: fullBrowse } = await import('./full-browse.js');
+  return fullBrowse(ctx, { type: type === 'series' ? 'tv' : 'movie' });
+}
+
 export default async function render(ctx) {
   switch (ctx.path.replace(/\/+$/, '')) {
-    case '/tv': return catalogBrowse(ctx, 'series');
+    case '/tv': return browse(ctx, 'series');
     case '/recently-added': return recentlyAdded(ctx);
     case '/new': return newReleases(ctx);
     case '/trending': return trending(ctx);
-    default: return catalogBrowse(ctx, 'movie');
+    default: return browse(ctx, 'movie');
   }
 }

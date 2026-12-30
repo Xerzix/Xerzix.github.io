@@ -6,6 +6,7 @@
   - **With the Lumina server:** full platform — accounts, five profiles per account, reviews, creator uploads, administration, notifications and watch parties.
   - **On static hosting (GitHub Pages), called *Preview mode* in the code:** the front page, browse, search, detail pages and playback, with My List, progress and appearance kept on the device. Account features say they are coming soon.
 - **One file for the front page:** titles, posters, rows and video sources live in `data/library.json`. See **`docs/CATALOG.md`** to edit an entry or connect your own video.
+- **A full catalog behind it:** with a TMDB credential, Movies, TV Shows and Search page through TMDB's whole catalogue. On GitHub Pages this needs a small free service: **`docs/CATALOG_SERVICE.md`**.
 - **Build-free:** vanilla ES modules and CSS custom properties.
 - **Zero runtime npm dependencies on the server:** Node's built-in `node:http` and `node:sqlite`. `@anthropic-ai/sdk` is optional and loaded only when Velvia is configured to use Claude.
 
@@ -107,6 +108,7 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 ## Documentation
 - `docs/AUDIT.md`: phase 1 audit of the original site and the decisions it led to
 - `docs/CATALOG.md`: the front-page catalog — editing titles and connecting videos
+- `docs/CATALOG_SERVICE.md`: the full movie and TV catalog on GitHub Pages
 - `docs/VIDEO_HOSTING.md`: choosing a video host, costs, and playing protected video
 - `docs/CREDENTIAL_ROTATION.md`: the exposed API keys and how to retire them
 - `docs/ARCHITECTURE.md`: layout and code conventions
@@ -128,7 +130,7 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 - Admin dashboard: notifications (including follows of series, genres and creators), curated genres and editorial collections, artwork sync, and draft legal pages.
 - Delivery: Brotli/gzip for text assets and API JSON, a preloaded module graph and a single variable UI font (`docs/STREAMING.md` §4).
 
-**Tests:** `npm test` runs 382 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 86 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
+**Tests:** `npm test` runs 398 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 100 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
 
 **Known gaps**
 - **Phone page load is closer but still misses its target.** Emulated mid-range phone LCP went from about 6 s to about 3 s, against a 2.5 s target, and stays there with 5,000 titles in the catalog. The hero backdrop is the remaining cost; the options are in `docs/STREAMING.md` §4.

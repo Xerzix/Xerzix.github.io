@@ -433,16 +433,14 @@ function buildBackend(snapshot, library) {
         return respond(titles, payload, signals());
       },
     },
-    // The TMDB catalogue needs the server, which holds the TMDB credential.
+    // The full catalogue, through the catalog service once one is set up (docs/CATALOG_SERVICE.md).
+    // Loaded on first use: the front page does not need it.
     tmdb: {
-      status: async () => ({ configured: false, preview: true, attribution: 'This product uses the TMDB API but is not endorsed or certified by TMDB.' }),
-      genres: notInPreview('Explore'),
+      ...Object.fromEntries(['status', 'genres', 'browse', 'search', 'details', 'season'].map((name) => [name, async (...args) => (await import('./remote-catalog.js')).remoteCatalog[name](...args)])),
       trending: notInPreview('Explore'),
       popular: notInPreview('Explore'),
       topRated: notInPreview('Explore'),
       discover: notInPreview('Explore'),
-      search: notInPreview('Explore'),
-      details: notInPreview('Explore'),
     },
     creators: new Proxy({}, { get: () => notInPreview('Creator submissions') }),
     uploads: new Proxy({}, { get: () => notInPreview('Uploads') }),

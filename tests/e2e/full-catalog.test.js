@@ -1,0 +1,268 @@
+// The full catalogue as a visitor of the static site sees it: the page talks to the real catalog
+// service (workers/catalog), which talks to a stand-in for TMDB with 42,000 titles.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../../workers/catalog/index.js';
+import { calls, control, fakeTmdb, library, TOKEN } from '../helpers/fake-tmdb.js';
+import { startBrowser, startStaticServer, newPage } from './helpers.js';
+
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const SERVICE = 'https://catalog.test';
+const movies = library.filter((t) => t.type === 'movie');
+const shows = library.filter((t) => t.type === 'series');
+let stat;
+let browser;
+before(async () => {
+  stat = await startStaticServer();
+  browser = await startBrowser();
+});
+after(async () => {
+  await browser?.close();
+  await stat?.close();
+});
+beforeEach(() => {
+  control.mode = 'ok';
+  calls.length = 0;
+});
+
+async function open(path, options = {}) {
+  const page = await newPage(browser, { base: stat.base, ...options });
+  page.posters = new Set();
+  await page.route('https://image.tmdb.org/**', (r) => {
+    page.posters.add(r.request().url());
+    r.fulfill({ contentType: 'image/png', body: PIXEL });
+  });
+  await page.route('**/data/catalog-service.json', (r) => r.fulfill({ json: { service: options.service === undefined ? SERVICE : options.service } }));
+  await page.route(`${SERVICE}/**`, async (r) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (url, init) => (String(url).startsWith('https://api.themoviedb.org') ? fakeTmdb(url, init) : real(url, init));
+    const res = await worker.fetch(new Request(r.request().url(), { headers: { Origin: 'https://xerzix.github.io' } }), { TMDB_API_TOKEN: TOKEN }, { waitUntil() {} });
+    globalThis.fetch = real;
+    await r.fulfill({ status: res.status, headers: { ...Object.fromEntries(res.headers), 'access-control-allow-origin': '*' }, body: await res.text() });
+  });
+  await page.goto(`${stat.base}/#${path}`);
+  return page;
+}
+const cards = (page) => page.locator('.lm-feed > li');
+const atLeast = (page, n) => page.waitForFunction((x) => document.querySelectorAll('.lm-feed > li').length >= x, n);
+const bottom = (page) => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+const statusText = (page) => page.locator('.lm-disc-count').first().textContent();
+const noOverflow = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'the page never scrolls sideways');
+
+test('Movies: Lumina’s titles first, then page after page as you scroll', async () => {
+  const page = await open('/movies');
+  await atLeast(page, movies.length + 1);
+  const first = await page.$$eval('.lm-feed > li .lm-card', (els, n) => els.slice(0, n).map((e) => e.dataset.titleId), movies.length);
+  for (const t of movies) assert.ok((await page.locator(`.lm-feed [data-title-id="${t.id}"]`).count()) === 1, t.id);
+  assert.ok(first.every(Boolean));
+  assert.match(await page.locator('.lm-disc-head__sub').textContent(), /30,000 films\. Scroll through the first 10,000/);
+  for (let i = 0; i < 4; i++) {
+    const n = await cards(page).count();
+    await bottom(page);
+    await atLeast(page, n + 1);
+  }
+  await atLeast(page, 100);
+  assert.match(await statusText(page), /Showing \d+ of 10,000 films · page \d+ of 500/);
+  const ids = await page.$$eval('.lm-feed .lm-card', (els) => els.map((e) => e.dataset.titleId || e.dataset.catalog));
+  assert.equal(new Set(ids).size, ids.length, 'no title twice');
+  const card = page.locator('.lm-feed [data-catalog="movie:9"]');
+  assert.match(await card.locator('.lm-card__title').textContent(), /^Film \d+$/);
+  assert.match(await card.locator('.lm-card__sub').textContent(), /^\d{4} · [A-Z]/);
+  assert.match(await card.locator('.lm-tmdb-score').textContent(), /^\d+\.\d$/);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('posters load as they come near, not all at once', async () => {
+  const page = await open('/movies?page=2');
+  await atLeast(page, 20);
+  await page.waitForFunction(() => document.querySelector('.lm-feed img') && !document.querySelector('.lm-feed img').hasAttribute('data-loading'));
+  for (let i = 0; i < 6; i++) {
+    const n = await cards(page).count();
+    await bottom(page);
+    await atLeast(page, n + 1);
+  }
+  const shown = await page.evaluate(() => [...document.querySelectorAll('.lm-feed img')].every((i) => i.loading === 'lazy' && i.srcset));
+  assert.ok(shown);
+  assert.equal(await page.locator('.lm-feed .lm-artfb').count(), 0);
+  await page.context().close();
+});
+
+test('scrolling pauses after ten pages so the footer can be reached; Load more goes on', async () => {
+  const page = await open('/tv?page=5');
+  await atLeast(page, 20);
+  for (let i = 0; i < 14; i++) {
+    await bottom(page);
+    await page.waitForTimeout(120);
+  }
+  const n = await cards(page).count();
+  assert.ok(n <= 200, `${n} titles without asking`);
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await atLeast(page, n + 1);
+  await page.context().close();
+});
+
+test('Go to page reaches the last page there is', async () => {
+  const page = await open('/movies');
+  await atLeast(page, movies.length + 1);
+  await page.getByLabel('Go to page').fill('9999');
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  await page.waitForFunction(() => /the end of this list · page 500 of 500/.test(document.querySelector('.lm-disc-count')?.textContent));
+  assert.match(page.url(), /page=500/);
+  assert.equal(await cards(page).count(), 20);
+  await page.context().close();
+});
+
+test('genres, lists, years and sorting combine, and the address remembers them', async () => {
+  const page = await open('/movies');
+  await atLeast(page, movies.length + 1);
+  await page.locator('.lm-disc-toolbar [data-value="Horror"]').click();
+  await page.waitForFunction(() => /in Horror/.test(document.querySelector('.lm-disc-head__sub').textContent));
+  await bottom(page);
+  await atLeast(page, 40);
+  const subs = await page.$$eval('.lm-feed [data-catalog] .lm-card__sub', (els) => els.map((e) => e.textContent));
+  assert.ok(subs.length > 10 && subs.every((s) => s.includes('Horror')), subs[0]);
+  await page.getByLabel('Years').selectOption('1980-1989');
+  await page.getByLabel('Sort by').selectOption('newest');
+  await page.waitForFunction(() => { const s = [...document.querySelectorAll('.lm-feed [data-catalog] .lm-card__sub')]; return s.length >= 10 && s.every((e) => /^198\d/.test(e.textContent)); });
+  const years = await page.$$eval('.lm-feed .lm-card__sub', (els) => els.map((e) => parseInt(e.textContent, 10)));
+  assert.deepEqual(years, [...years].sort((a, b) => b - a));
+  assert.match(page.url(), /#\/movies\?sort=newest&years=1980-1989&genre=Horror$/);
+  await page.reload();
+  await atLeast(page, 10);
+  assert.equal(await page.locator('.lm-disc-toolbar [data-value="Horror"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('[data-list="classics"]').click();
+  await page.waitForFunction(() => { const s = [...document.querySelectorAll('.lm-feed .lm-card__sub')]; return s.length >= 10 && s.every((e) => parseInt(e.textContent, 10) < 1980); });
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('TV Shows: a series page keeps its seasons and episodes together', async () => {
+  const page = await open('/tv');
+  await atLeast(page, shows.length + 1);
+  for (const t of shows) assert.equal(await page.locator(`.lm-feed [data-title-id="${t.id}"]`).count(), 1, t.id);
+  await page.locator('.lm-feed [data-catalog] .lm-card__link').first().click();
+  await page.waitForSelector('.lm-episode');
+  assert.match(await page.locator('.lm-detail__title').textContent(), /^Show \d+$/);
+  assert.match(await page.locator('.lm-detail__hero .lm-meta').textContent(), /2 seasons/);
+  assert.equal(await page.locator('.lm-episode').count(), 8);
+  await page.getByLabel('Season').selectOption('2');
+  await page.waitForSelector('text=1. Part 1 of season 2');
+  assert.match(await page.locator('.lm-detail__notice').textContent(), /Coming soon/);
+  assert.equal(await page.locator('a[href^="#/watch/"]').count(), 0, 'nothing to play without a video');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('Back returns to the same place in the list', async () => {
+  const page = await open('/movies');
+  await atLeast(page, movies.length + 1);
+  for (let i = 0; i < 3; i++) {
+    const n = await cards(page).count();
+    await bottom(page);
+    await atLeast(page, n + 1);
+  }
+  const link = page.locator('.lm-feed [data-catalog] .lm-card__link').nth(40);
+  await link.scrollIntoViewIfNeeded();
+  const href = await link.getAttribute('href');
+  const n = await cards(page).count();
+  await link.click();
+  await page.waitForSelector('.lm-tmdb-detail');
+  await page.goBack();
+  await atLeast(page, n);
+  await page.waitForFunction((h) => { const r = document.querySelector(`.lm-feed a[href="${h}"]`)?.getBoundingClientRect(); return r && r.bottom > 0 && r.top < innerHeight; }, href);
+  await page.context().close();
+});
+
+test('Search covers the whole catalogue, past the first page, with genre and year filters', async () => {
+  const page = await open('/search?q=film%20299');
+  await atLeast(page, 20);
+  const found = await page.locator('.lm-feed .lm-card__title').allTextContents();
+  assert.ok(found.every((t) => t.startsWith('Film 299')), 'part of a title is enough');
+  await bottom(page);
+  await atLeast(page, 40);
+  // "Film 27123" is far outside anything the front page or the first pages show.
+  const box = page.locator('.lm-srch__input');
+  await box.fill('film 27123');
+  await page.waitForFunction(() => { const c = [...document.querySelectorAll('.lm-feed .lm-card__title')]; return c.length === 1 && c[0].textContent === 'Film 27123'; });
+  await box.fill('interstellar');
+  await page.waitForSelector('.lm-srch__results [data-title-id="interstellar"]');
+  await page.waitForSelector('text=Everything that matches is shown above.');
+  await page.goto(`${stat.base}/#/search?q=film&type=movie&genres=Horror&yearFrom=1980&yearTo=1989`);
+  await page.waitForFunction(() => { const s = [...document.querySelectorAll('.lm-feed .lm-card__sub')]; return s.length >= 5 && s.every((e) => /^198\d/.test(e.textContent)); });
+  await box.fill('zzzz nothing');
+  await page.waitForSelector('text=No results for “zzzz nothing”');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('the search box suggests titles from the full catalogue', async () => {
+  const page = await open('/');
+  await page.waitForSelector('.lm-hero__title');
+  await page.keyboard.press('/');
+  await page.locator('.lm-search__input').fill('film 2712');
+  const option = page.locator('.lm-suggestion', { hasText: 'Film 27120' });
+  await option.click();
+  await page.waitForSelector('.lm-detail__title:has-text("Film 27120")');
+  await page.context().close();
+});
+
+test('phones: two or more posters across, scrolling loads more, nothing sticks out', async () => {
+  for (const width of [320, 390]) {
+    const page = await open('/movies', { viewport: { width, height: 800 } });
+    await atLeast(page, movies.length + 1);
+    await noOverflow(page);
+    assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector('.lm-feed')).gridTemplateColumns.split(' ').length) >= 2);
+    const n = await cards(page).count();
+    await bottom(page);
+    await atLeast(page, n + 20);
+    await noOverflow(page);
+    assert.deepEqual(page.errors, []);
+    await page.context().close();
+  }
+});
+
+test('when the catalogue cannot be reached, Lumina’s titles stay and Load more tries again', async () => {
+  control.mode = 'down';
+  const page = await open('/movies');
+  await page.waitForSelector('text=We couldn’t load more titles.');
+  assert.equal(await cards(page).count(), await page.locator('.lm-feed [data-title-id]').count());
+  assert.ok(await cards(page).count() >= movies.length);
+  control.mode = 'ok';
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await page.waitForSelector('.lm-feed [data-catalog]');
+  await page.context().close();
+});
+
+test('nothing names the data provider except About & Credits', async () => {
+  const page = await open('/movies');
+  await atLeast(page, movies.length + 1);
+  const clean = async () => assert.doesNotMatch(await page.evaluate(() => document.body.innerText + [...document.querySelectorAll('main [aria-label], main [title]')].map((e) => `${e.getAttribute('aria-label')} ${e.title}`).join(' ')), /tmdb|movie database|\bapi\b|placeholder|undefined|NaN/i);
+  await clean();
+  await page.goto(`${stat.base}/#/catalog/movie/5`);
+  await page.waitForSelector('.lm-tmdb-detail');
+  await clean();
+  await page.goto(`${stat.base}/#/catalog/movie/123456789`);
+  await page.waitForSelector('text=Title not found');
+  await clean();
+  await page.context().close();
+});
+
+test('a catalogue address of one of Lumina’s own titles opens Lumina’s page', async () => {
+  const page = await open('/catalog/movie/900000');
+  await page.waitForSelector(`.lm-detail__title:has-text("${movies[0].title}")`);
+  assert.match(page.url(), new RegExp(`#/title/${movies[0].id}$`));
+  await page.context().close();
+});
+
+test('without a catalog service everything works as before', async () => {
+  const page = await open('/movies', { service: null });
+  await page.waitForSelector('.lm-grid .lm-card');
+  assert.match(await page.locator('.lm-disc-head__sub').textContent(), /^\d+ films on Lumina\.$/);
+  await page.goto(`${stat.base}/#/search?q=dune`);
+  await page.waitForSelector('.lm-srch__results [data-title-id="dune-part-two"]');
+  assert.equal(await page.locator('.lm-srch__more').count(), 0);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});

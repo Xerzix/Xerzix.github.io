@@ -223,3 +223,94 @@
 .lm-tmdb-hub .lm-tmdb-links {
   margin-bottom: var(--lm-space-8);
 }
+
+/* ─── The full catalogue (Movies, TV Shows, Search) ─── */
+/* Rows far off screen are not laid out or painted, so a grid of thousands stays quick. */
+.lm-feed > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 190px auto 340px;
+  overflow-clip-margin: 32px;
+}
+
+/* A card grows past its cell while it is pointed at or focused. */
+.lm-feed > li:hover,
+.lm-feed > li:focus-within {
+  content-visibility: visible;
+}
+
+.lm-feed-page {
+  display: flex;
+  align-items: center;
+  gap: var(--lm-space-2);
+  font-size: var(--lm-fs-sm);
+  color: var(--lm-text-2);
+}
+
+.lm-feed-page[hidden] {
+  display: none;
+}
+
+.lm-feed-page__input {
+  width: 6.5em;
+  min-height: 38px;
+  text-align: center;
+}
+
+.lm-feed-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lm-space-3) var(--lm-space-4);
+  margin-bottom: var(--lm-space-4);
+}
+
+.lm-feed-tools > .lm-chip-scroll {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.lm-feed-search {
+  flex: 1 1 260px;
+  max-width: 420px;
+  box-shadow: none;
+}
+
+.lm-feed-search .lm-srch__icon {
+  left: 16px;
+  width: 18px;
+  height: 18px;
+}
+
+.lm-feed-search .lm-srch__input {
+  height: 44px;
+  padding: 0 14px 0 44px;
+  font-family: inherit;
+  font-size: var(--lm-fs-md, 1rem);
+}
+
+@media (max-width: 640px) {
+  .lm-feed-head { width: 100%; }
+  .lm-feed-head > .lm-btn { display: none; }
+  .lm-feed-search { max-width: none; }
+  .lm-feed-tools > .lm-chip-scroll { flex-basis: 100%; }
+
+  /* The two selects share a row; their labels stay for screen readers. */
+  .lm-feed-tools > .lm-disc-sort { flex: 1 1 0; min-width: 0; }
+  .lm-feed-tools .lm-disc-sort .lm-select { width: 100%; }
+
+  .lm-feed-tools .lm-disc-sort__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.lm-srch__more {
+  margin-top: var(--lm-space-10);
+}
+
+.lm-srch__more > .lm-section-head {
+  margin-bottom: var(--lm-space-5);
+}

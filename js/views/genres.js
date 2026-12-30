@@ -3,6 +3,7 @@ import { h } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { bus } from '../core/bus.js';
 import { session } from '../core/session.js';
+import { hasFullCatalog } from '../core/full-catalog.js';
 import { plural } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { button, emptyState, linkButton, segmented, toast, toastError } from '../ui/components.js';
@@ -149,7 +150,7 @@ async function genrePage(ctx, name) {
     }),
   });
 
-  const follow = await followButton(genre.name).catch(() => null);
+  const [follow, full] = await Promise.all([followButton(genre.name).catch(() => null), hasFullCatalog()]);
   const others = genres.filter((g) => g.name !== genre.name);
   const page = h('div', { class: 'lm-page lm-container lm-disc' },
     h('header', { class: 'lm-page-header lm-disc-head' },
@@ -157,7 +158,11 @@ async function genrePage(ctx, name) {
         h('nav', { class: 'lm-crumbs', 'aria-label': 'Breadcrumb' }, h('a', { href: '#/genres' }, 'Genres'), h('span', { 'aria-hidden': 'true' }, '/'), h('span', { 'aria-current': 'page' }, genre.name)),
         h('h1', { class: 'lm-h1' }, genre.name),
         h('p', { class: 'lm-disc-head__sub' }, `${plural(genre.count, 'title')} on Lumina.`)),
-      follow ? h('div', { class: 'lm-cluster' }, follow) : null),
+      follow || full ? h('div', { class: 'lm-cluster' }, ...[
+        full ? linkButton(`All ${genre.name} movies`, `#/movies?genre=${encodeURIComponent(genre.name)}`, { variant: 'glass', size: 'sm', icon: 'film' }) : null,
+        full ? linkButton(`All ${genre.name} TV shows`, `#/tv?genre=${encodeURIComponent(genre.name)}`, { variant: 'glass', size: 'sm', icon: 'tv' }) : null,
+        follow,
+      ].filter(Boolean)) : null),
     h('div', { class: 'lm-disc-toolbar' },
       segmented({
         label: 'Type',

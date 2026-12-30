@@ -61,8 +61,10 @@ The server calls TMDB with `TMDB_API_KEY` (v3) or `TMDB_API_TOKEN` (v4); the cre
 | GET | `/api/tmdb/:type/popular?page=` | `type` is `movie` or `tv` |
 | GET | `/api/tmdb/:type/top-rated?page=` | |
 | GET | `/api/tmdb/:type/discover?genre=&sort=popular\|rating\|newest&page=` | Titles in one genre |
+| GET | `/api/tmdb/:type/browse?list=popular\|top-rated\|new\|upcoming\|airing\|classics&genre=&from=&to=&sort=popular\|newest\|oldest\|rating&page=` | The Movies and TV Shows pages; everything is optional, `from` and `to` are years |
+| GET | `/api/tmdb/tv/:id/season/:number` | `{ number, name, overview, year, episodes: [{number, name, overview, airDate, runtimeMin, still}] }` |
 | GET | `/api/tmdb/search?q=&type=multi\|movie\|tv&page=` | `q` 1–100 characters |
-| GET | `/api/tmdb/:type/:id` | Details plus `tagline, runtimeMin, certification, cast[], directors, writers, seasonCount, recommendations[]` |
+| GET | `/api/tmdb/:type/:id` | Details plus `tagline, runtimeMin, certification, cast[], directors, writers, seasonCount, seasons[], recommendations[]` |
 
 ## Library (profile)
 | GET | `/api/library/summary` | `{watchlistIds[], progress: {[titleId]: {episodeId, positionS, durationS, completed, updatedAt}}, ratings: {[titleId]: 1-5}}` |

@@ -1,0 +1,210 @@
+// Movies and TV Shows over the full catalogue: lists, genres, years, sorting, search and
+// scrolling through every page, with Lumina's own titles joined in. browse.js opens it when the
+// full catalogue is available and keeps the original pages for when it is not.
+import { h, debounce, newUid } from '../core/dom.js';
+import { api } from '../api/client.js';
+import { plural } from '../core/format.js';
+import { createFeed, findGenre, genreNames } from '../core/catalog-feed.js';
+import { CLASSIC_BEFORE } from '../core/tmdb-catalog.js';
+import { normalize } from '../core/text.js';
+import { ownTitles } from '../core/full-catalog.js';
+import { feedGrid } from '../ui/feed-grid.js';
+import { icon } from '../ui/icons.js';
+import { button, emptyState, linkButton } from '../ui/components.js';
+import { chipGroup, sortSelect } from './browse.js';
+
+const LISTS = {
+  movie: [['popular', 'Popular'], ['top-rated', 'Top rated'], ['new', 'New releases'], ['upcoming', 'Upcoming'], ['classics', 'Classics']],
+  tv: [['popular', 'Popular'], ['top-rated', 'Top rated'], ['airing', 'Airing now'], ['new', 'New series'], ['classics', 'Classics']],
+};
+const SORTS = [
+  { value: 'popular', label: 'Popularity' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'oldest', label: 'Oldest' },
+  { value: 'rating', label: 'Highest rated' },
+];
+const THIS_DECADE = Math.floor(new Date().getFullYear() / 10) * 10;
+const YEARS = [
+  { value: '', label: 'Any year' },
+  ...Array.from({ length: (THIS_DECADE - 1950) / 10 + 1 }, (_, i) => THIS_DECADE - i * 10).map((y) => ({ value: `${y}-${y + 9}`, label: `${y}s` })),
+  { value: '1870-1949', label: 'Before 1950' },
+];
+const num = (n) => n.toLocaleString('en-US');
+
+// Where the visitor was, so Back returns to the same titles. Keyed by history entry.
+const visits = new Map();
+const KEEP_VISITS = 6;
+
+/** Whether one of Lumina's own titles belongs in a list with these filters. */
+export function ownBelongs(t, { genre, from, to, q }) {
+  if (genre && !genreNames(genre).some((n) => (t.genres || []).some((g) => normalize(g) === normalize(n))) && !(t.genres || []).some((g) => normalize(g) === normalize(genre))) return false;
+  if (from && !(t.year >= from)) return false;
+  if (to && !(t.year <= to)) return false;
+  if (q && ![t.title, t.originalTitle].some((name) => normalize(name).includes(normalize(q)))) return false;
+  return true;
+}
+
+export default async function fullBrowse(ctx, { type }) {
+  const tv = type === 'tv';
+  const name = tv ? 'TV Shows' : 'Movies';
+  const base = tv ? '/tv' : '/movies';
+  const noun = tv ? ['series', 'series'] : ['film', 'films'];
+  ctx.setTitle(name);
+
+  const [own, genres] = await Promise.all([ownTitles(tv ? 'series' : 'movie'), api.tmdb.genres({ signal: ctx.signal }).then((g) => g[type] || []).catch(() => [])]);
+  const pick = (key, options, fallback) => (options.includes(ctx.query.get(key)) ? ctx.query.get(key) : fallback);
+  const state = {
+    list: pick('list', LISTS[type].map(([v]) => v), 'popular'),
+    sort: pick('sort', SORTS.map((s) => s.value), 'popular'),
+    years: pick('years', YEARS.map((y) => y.value), ''),
+    genre: findGenre(genres, ctx.query.get('genre') || '')?.name || '',
+    q: (ctx.query.get('q') || '').trim().slice(0, 100),
+    page: Math.min(Math.max(parseInt(ctx.query.get('page'), 10) || 1, 1), 500),
+  };
+
+  const syncUrl = () => {
+    const qs = new URLSearchParams();
+    if (state.q) qs.set('q', state.q);
+    else {
+      if (state.list !== 'popular') qs.set('list', state.list);
+      if (state.sort !== 'popular') qs.set('sort', state.sort);
+      if (state.years) qs.set('years', state.years);
+    }
+    if (state.genre) qs.set('genre', state.genre);
+    if (state.page > 1) qs.set('page', String(state.page));
+    const target = `#${base}${qs.size ? `?${qs}` : ''}`;
+    if (location.hash !== target) history.replaceState({ ...(history.state || {}) }, '', target);
+  };
+
+  function newFeed() {
+    const [from, to] = state.years ? state.years.split('-').map(Number) : [];
+    const genre = findGenre(genres, state.genre);
+    const inOrder = { startPage: state.page, match: own.match };
+    if (state.q) {
+      const filters = { genre: genre?.name, q: state.q };
+      const feed = createFeed({
+        ...inOrder,
+        fetchPage: (page) => api.tmdb.search({ q: state.q, type, page }),
+        own: state.page === 1 ? own.titles.filter((t) => ownBelongs(t, filters)) : [],
+        accept: genre ? (item) => item.genres.includes(genre.name) : null,
+        atLeast: genre ? 12 : 1,
+      });
+      feed.filtered = !!genre;
+      return feed;
+    }
+    // Lumina's own titles lead Popular, sit in date order, and otherwise appear where they rank.
+    const whole = state.list === 'popular' && state.page === 1;
+    const place = !whole || state.sort === 'rating' ? 'found' : state.sort === 'popular' ? 'first' : state.sort;
+    return createFeed({
+      ...inOrder,
+      place,
+      fetchPage: (page) => api.tmdb.browse(type, { list: state.list, genre: genre?.id, sort: state.sort, from, to, page }),
+      own: whole ? own.titles.filter((t) => ownBelongs(t, { genre: genre?.name, from, to })) : [],
+    });
+  }
+
+  const sub = h('p', { class: 'lm-disc-head__sub' });
+  const describe = (feed) => {
+    if (state.q) {
+      sub.textContent = `Search results for “${state.q}”${state.genre ? ` in ${state.genre}` : ''}.`;
+      return;
+    }
+    const total = Math.max(feed.totalResults, feed.items.length);
+    const kind = plural(total, noun[0], noun[1]).replace(/^\d+/, num(total));
+    sub.textContent = feed.totalResults > feed.reachable
+      ? `${kind}${state.genre ? ` in ${state.genre}` : ''}. Scroll through the first ${num(feed.reachable)}, or choose a genre or decade to reach the rest.`
+      : `${kind}${state.genre ? ` in ${state.genre}` : ''} to browse.`;
+  };
+
+  // ── Results ──
+  const slot = h('div');
+  const key = history.state?.key;
+  let running = null;
+  function show(feed) {
+    running?.abort();
+    running = new AbortController();
+    if (key) {
+      visits.delete(key);
+      visits.set(key, { url: location.hash, feed });
+      for (const old of [...visits.keys()].slice(0, -KEEP_VISITS)) visits.delete(old);
+    }
+    slot.replaceChildren(feedGrid({
+      feed,
+      noun,
+      signal: running.signal,
+      onLoaded: describe,
+      onPage: (page) => {
+        state.page = page;
+        restart();
+        slot.scrollIntoView({ block: 'start' });
+      },
+      empty: () => emptyState({
+        title: state.q ? `Nothing matches “${state.q}”` : `No ${name.toLowerCase()} match these filters`,
+        message: state.q ? 'Check the spelling, or try the original title.' : 'Try another genre or decade.',
+        actions: [button('Clear filters', { variant: 'primary', onClick: clear })],
+      }),
+    }).el);
+  }
+  ctx.onDestroy(() => running?.abort());
+  const restart = () => {
+    syncUrl();
+    show(newFeed());
+  };
+  /** A changed filter starts again from the first page. */
+  const change = (patch) => {
+    Object.assign(state, patch, { page: 1 });
+    paintTools();
+    restart();
+  };
+  function clear() {
+    input.value = '';
+    change({ list: 'popular', sort: 'popular', years: '', genre: '', q: '' });
+  }
+
+  // ── Filters ──
+  const id = newUid('find');
+  const input = h('input', { id, class: 'lm-srch__input', type: 'search', value: state.q, placeholder: tv ? 'Search TV shows…' : 'Search movies…', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search', maxlength: 100 });
+  const search = h('form', { class: 'lm-srch__box lm-feed-search', role: 'search' }, h('label', { class: 'visually-hidden', for: id }, tv ? 'Search TV shows' : 'Search movies'), icon('search', { className: 'lm-srch__icon' }), input);
+  const apply = () => {
+    const q = input.value.trim();
+    if (q !== state.q) change({ q });
+  };
+  const live = debounce(apply, 400);
+  input.addEventListener('input', () => { if (input.value.trim().length !== 1) live(); });
+  search.addEventListener('submit', (e) => {
+    e.preventDefault();
+    live.cancel?.();
+    apply();
+  });
+  ctx.onDestroy(() => live.cancel?.());
+
+  const tools = h('div', { class: 'lm-feed-tools' });
+  const genreRow = h('div', { class: 'lm-disc-toolbar' });
+  function paintTools() {
+    // Search has its own order (best match first), so lists, years and sorting step aside.
+    const lists = h('div', { class: 'lm-chip-scroll', role: 'group', 'aria-label': 'Lists' }, ...LISTS[type].map(([value, label]) => h('button', {
+      type: 'button', class: 'lm-chip', 'data-list': value, 'aria-pressed': String(value === state.list), onClick: () => change({ list: value, sort: 'popular', years: value === 'classics' && state.years && Number(state.years.slice(0, 4)) >= CLASSIC_BEFORE ? '' : state.years }),
+    }, label)));
+    tools.replaceChildren(...[
+      state.q ? null : lists,
+      state.q ? null : sortSelect({ label: 'Years', options: YEARS, value: state.years, onChange: (years) => change({ years }) }),
+      state.q ? null : sortSelect({ options: state.list === 'top-rated' ? [{ value: 'popular', label: 'Highest rated' }, ...SORTS.filter((s) => ['newest', 'oldest'].includes(s.value))] : SORTS, value: state.sort, onChange: (sort) => change({ sort }) }),
+    ].filter(Boolean));
+    genreRow.replaceChildren(genres.length
+      ? chipGroup({ label: `Filter ${name.toLowerCase()} by genre`, options: genres.map((g) => ({ value: g.name, label: g.name })), selected: state.genre ? [state.genre] : [], onChange: ([genre = '']) => change({ genre }) })
+      : h('span'));
+  }
+  paintTools();
+
+  const saved = history.state?.scroll > 0 && key ? visits.get(key) : null;
+  if (saved && saved.url === location.hash) show(saved.feed);
+  else show(newFeed());
+
+  return h('div', { class: 'lm-page lm-container lm-disc' },
+    h('header', { class: 'lm-page-header lm-disc-head' },
+      h('div', null, h('p', { class: 'lm-eyebrow' }, 'Browse'), h('h1', { class: 'lm-h1' }, name), sub),
+      h('div', { class: 'lm-cluster lm-feed-head' }, search, linkButton(tv ? 'Movies' : 'TV Shows', tv ? '#/movies' : '#/tv', { variant: 'ghost', size: 'sm', icon: tv ? 'film' : 'tv' }))),
+    tools,
+    genreRow,
+    slot);
+}
