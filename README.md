@@ -70,6 +70,7 @@ For **Preview mode**, serve the repository root with any static file server (Git
 | `npm run db:migrate` / `db:seed` | Apply migrations / seed an empty catalog |
 | `npm run admin:create -- <email>` | Create or promote an administrator |
 | `npm run library:check` | Check `data/library.json` for mistakes |
+| `npm run sources:check` | Ask the Internet Archive whether the free films are still there (`docs/FREE_SOURCES.md`) |
 | `npm run video:connect -- <title id> <video source>` | Connect a video to a title (`docs/VIDEO_HOSTING.md`) |
 | `npm run secrets:scan [-- --history]` | Look for credentials in the files, or in the whole history |
 | `npm run catalog:export` | Write `data/catalog.json` (the Preview-mode snapshot) from the database |
@@ -109,6 +110,7 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 - `docs/AUDIT.md`: phase 1 audit of the original site and the decisions it led to
 - `docs/CATALOG.md`: the front-page catalog — editing titles and connecting videos
 - `docs/CATALOG_SERVICE.md`: the full movie and TV catalog on GitHub Pages
+- `docs/FREE_SOURCES.md`: the free films that play from the Internet Archive, and how each is checked
 - `docs/VIDEO_HOSTING.md`: choosing a video host, costs, and playing protected video
 - `docs/CREDENTIAL_ROTATION.md`: the exposed API keys and how to retire them
 - `docs/ARCHITECTURE.md`: layout and code conventions

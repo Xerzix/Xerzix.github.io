@@ -241,6 +241,15 @@
   background: color-mix(in srgb, var(--lm-text) 14%, transparent);
 }
 
+.lm-badge--ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  border-color: transparent;
+  background: var(--lm-accent);
+  color: var(--lm-button-text);
+}
+
 .lm-badge--warn {
   border-color: color-mix(in srgb, var(--lm-warning) 60%, transparent);
   color: var(--lm-warning);

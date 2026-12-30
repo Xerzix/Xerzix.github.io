@@ -5,6 +5,8 @@
 // Responses are cached in memory (lists for minutes, genres and details for hours) so browsing
 // thousands of titles stays well inside TMDB's rate limits. The mappers are pure and tested
 // with fixture JSON (tests/unit/tmdb-catalog.test.js).
+import { publicDomainThrough } from './public-domain.js';
+
 export const TMDB_ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 /** TMDB never serves results past page 500, whatever total_pages says. */
 export const MAX_PAGE = 500;
@@ -157,7 +159,7 @@ const SORTS = {
 };
 
 /** The lists of the Movies and TV Shows pages. */
-export const BROWSE_LISTS = ['popular', 'top-rated', 'new', 'upcoming', 'airing', 'classics'];
+export const BROWSE_LISTS = ['popular', 'top-rated', 'new', 'upcoming', 'airing', 'classics', 'ready'];
 export const BROWSE_SORTS = ['popular', 'newest', 'oldest', 'rating'];
 /** A score only means something with enough votes behind it. */
 const MIN_VOTES = { movie: 200, tv: 100 };
@@ -191,6 +193,11 @@ export function browseParams({ type, list = 'popular', genre, sort = 'popular', 
     before.push(today);
   } else if (list === 'upcoming') after.push(isoDay(now + DAY));
   else if (list === 'classics') before.push(`${CLASSIC_BEFORE - 1}-12-31`);
+  else if (list === 'ready') {
+    // The films old enough to be free to show. Which of them have a source is checked by the page.
+    before.push(`${publicDomainThrough(now)}-12-31`);
+    params['vote_count.gte'] = order === 'rating' ? 10 : 4;
+  }
   else if (list === 'airing' && !movie) {
     params['air_date.gte'] = isoDay(now - 7 * DAY);
     params['air_date.lte'] = isoDay(now + 7 * DAY);

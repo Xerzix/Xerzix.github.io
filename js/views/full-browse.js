@@ -8,15 +8,17 @@ import { createFeed, findGenre, genreNames } from '../core/catalog-feed.js';
 import { CLASSIC_BEFORE, COUNTED_UP_TO } from '../core/tmdb-catalog.js';
 import { normalize } from '../core/text.js';
 import { isLimitedProfile, ownTitles } from '../core/full-catalog.js';
+import { allSources, sourceOf } from '../core/free-sources.js';
 import { session } from '../core/session.js';
 import { feedGrid } from '../ui/feed-grid.js';
+import { canStream } from '../ui/card.js';
 import { icon } from '../ui/icons.js';
 import { button, emptyState, linkButton } from '../ui/components.js';
 import { chipGroup, sortSelect } from './browse.js';
 
 const LISTS = {
-  movie: [['popular', 'Popular'], ['top-rated', 'Top rated'], ['new', 'New releases'], ['upcoming', 'Upcoming'], ['classics', 'Classics']],
-  tv: [['popular', 'Popular'], ['top-rated', 'Top rated'], ['airing', 'Airing now'], ['new', 'New series'], ['classics', 'Classics']],
+  movie: [['popular', 'Popular'], ['ready', 'Ready to watch'], ['top-rated', 'Top rated'], ['new', 'New releases'], ['upcoming', 'Upcoming'], ['classics', 'Classics']],
+  tv: [['popular', 'Popular'], ['ready', 'Ready to watch'], ['top-rated', 'Top rated'], ['airing', 'Airing now'], ['new', 'New series'], ['classics', 'Classics']],
 };
 const SORTS = [
   { value: 'popular', label: 'Popularity' },
@@ -94,6 +96,7 @@ export default async function fullBrowse(ctx, { type }) {
       });
       return feed;
     }
+    if (state.list === 'ready') return readyFeed({ genre, from, to, inOrder });
     // Lumina's own titles lead Popular, sit in date order, and otherwise appear where they rank.
     const whole = state.list === 'popular' && state.page === 1;
     const place = !whole || state.sort === 'rating' ? 'found' : state.sort === 'popular' ? 'first' : state.sort;
@@ -105,6 +108,31 @@ export default async function fullBrowse(ctx, { type }) {
     });
   }
 
+  /** Only what can be played: Lumina's own videos, and films with a verified source. */
+  function readyFeed({ genre, from, to, inOrder }) {
+    const filters = { genre: genre?.name, from, to };
+    const playable = own.titles.filter((t) => canStream(t) && ownBelongs(t, filters));
+    // Newer films are here by licence, not by age, so the list of old films does not have them.
+    const licensed = tv ? [] : allSources().filter((s) => s.licence);
+    const oldest = state.sort === 'oldest';
+    return createFeed({
+      ...inOrder,
+      place: state.page > 1 ? 'skip' : ['newest', 'oldest'].includes(state.sort) ? state.sort : 'first',
+      own: state.page > 1 ? [] : playable,
+      accept: (item) => !!sourceOf(item),
+      atLeast: 12,
+      maxPages: 8,
+      fetchPage: async (page) => {
+        // Without the list of sources (a Lumina server does not read it) there is nothing more to look for.
+        if (tv || !allSources().length) return { page, totalPages: 1, totalResults: playable.length, items: [] };
+        const data = await api.tmdb.browse('movie', { list: 'ready', genre: genre?.id, sort: state.sort, from, to, page });
+        if (page !== (oldest ? Math.max(1, data.totalPages) : 1)) return data;
+        const more = (await Promise.all(licensed.map((s) => api.tmdb.details('movie', s.tmdbId).catch(() => null)))).filter((t) => t && ownBelongs(t, filters));
+        return { ...data, items: oldest ? [...data.items, ...more] : [...more, ...data.items] };
+      },
+    });
+  }
+
   const sub = h('p', { class: 'lm-disc-head__sub' });
   const describe = (feed) => {
     if (limited && !state.q) {
@@ -113,6 +141,12 @@ export default async function fullBrowse(ctx, { type }) {
     }
     if (state.q) {
       sub.textContent = `Search results for “${state.q}”${state.genre ? ` in ${state.genre}` : ''}.`;
+      return;
+    }
+    if (state.list === 'ready') {
+      const all = allSources().length + own.titles.filter(canStream).length;
+      if (tv) sub.textContent = 'Series with a video on Lumina. The other shows are listed for information.';
+      else sub.textContent = state.genre || state.years ? 'Films you can play now, free, that match your filters.' : `${num(all)} films you can play now, free.`;
       return;
     }
     const total = Math.max(feed.totalResults, feed.items.length);

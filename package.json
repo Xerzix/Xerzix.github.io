@@ -15,6 +15,8 @@
     "db:seed": "node --disable-warning=ExperimentalWarning server/db/cli.js seed",
     "admin:create": "node --disable-warning=ExperimentalWarning server/db/cli.js create-admin",
     "library:check": "node scripts/library.mjs check",
+    "sources:check": "node scripts/free-sources.mjs check",
+    "sources:find": "node scripts/free-sources.mjs find",
     "video:connect": "node scripts/library.mjs connect",
     "secrets:scan": "node scripts/secret-scan.mjs",
     "catalog:export": "node --disable-warning=ExperimentalWarning server/db/cli.js export-catalog",

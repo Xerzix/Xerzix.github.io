@@ -116,7 +116,8 @@ export const notStreamingLabel = (t) => (t?.availability === 'catalog' ? 'Not av
 /**
  * A title card.
  * @param {object} t   TitleSummary
- * @param {object} o   { variant: 'poster'|'landscape', progress (0–1), episode, positionS, durationS, reason, upNext }
+ * @param {object} o   { variant: 'poster'|'landscape', progress (0–1), episode, positionS, durationS, reason, upNext, showReady }
+ *                     showReady marks playable titles, for lists where most are not
  */
 export function titleCard(t, o = {}) {
   const variant = o.variant || 'poster';
@@ -130,7 +131,7 @@ export function titleCard(t, o = {}) {
   const href = landscape && streamable ? playHref(t, o.episode?.id) : detailsHref(t);
   const ariaLabel = landscape && streamable
     ? `${o.upNext ? 'Play next' : 'Resume'} ${t.title}${episodeLabel ? `, ${episodeLabel}` : ''}${o.durationS ? `, ${timeLeft(o.positionS, o.durationS)}` : ''}`
-    : `${t.title}, ${[facts[0], kind, t.ageRating, t.quality, streamable ? null : notStreamingLabel(t).toLowerCase()].filter(Boolean).join(', ')}`;
+    : `${t.title}, ${[facts[0], kind, t.ageRating, t.quality, streamable ? (o.showReady ? 'ready to watch' : null) : notStreamingLabel(t).toLowerCase()].filter(Boolean).join(', ')}`;
   const tint = t.palette?.[0];
   const progress = o.progress ?? (library.progressFor(t.id)?.durationS ? library.progressFor(t.id).positionS / library.progressFor(t.id).durationS : null);
 
@@ -138,7 +139,7 @@ export function titleCard(t, o = {}) {
     landscape
       ? artImg({ src: o.episode?.still || t.backdrop, srcset: o.episode?.still ? null : t.backdropSrcset, sizes: CARD_SIZES.landscape, title: t.title, kind: o.episode?.still ? 'still' : 'backdrop' })
       : artImg({ src: t.poster, srcset: t.posterSrcset, sizes: CARD_SIZES.poster, title: t.title, kind: 'poster' }),
-    h('div', { class: 'lm-card__badges' }, qualityBadge(t), scoreBadge(t), t.availability !== 'catalog' ? null : h('span', { class: 'lm-badge', title: 'Listed for reference: not available to stream on Lumina' }, 'Info only')),
+    h('div', { class: 'lm-card__badges' }, o.showReady && streamable ? h('span', { class: 'lm-badge lm-badge--ready' }, icon('play', { size: 11 }), 'Watch now') : null, qualityBadge(t), scoreBadge(t), t.availability !== 'catalog' ? null : h('span', { class: 'lm-badge', title: 'Listed for reference: not available to stream on Lumina' }, 'Info only')),
     landscape && streamable ? h('div', { class: 'lm-card__play-hint', 'aria-hidden': 'true' }, h('span', null, icon('play'))) : null,
     progress && progress > 0.01 && progress < 0.99 ? h('div', { class: 'lm-card__progress' }, h('div', { class: 'lm-progress', role: 'progressbar', 'aria-label': 'Watched', 'aria-valuenow': String(Math.round(progress * 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { style: { width: `${Math.round(progress * 100)}%` } }))) : null);
 

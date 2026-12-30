@@ -22,8 +22,11 @@ export function savedItem(item) {
 export const REFRESH_AFTER_MS = 30 * 86_400_000;
 export const KEEP_AT_MOST_MS = 175 * 86_400_000;
 
-/** Catalogue item → TitleSummary (docs/API.md). It never has a video of its own. */
-export function catalogTitle(item) {
+/**
+ * Catalogue item → TitleSummary (docs/API.md). `source` is its verified source, if it has one
+ * (js/core/free-sources.js); without one it cannot be played.
+ */
+export function catalogTitle(item, source = null) {
   return {
     id: catalogId(item),
     href: catalogHref(item),
@@ -53,7 +56,7 @@ export function catalogTitle(item) {
     seasonCount: item.seasonCount ?? null,
     episodeCount: null,
     availability: 'stream',
-    playable: false,
+    playable: !!source,
     hasTrailer: false,
     memberRating: null,
     viewerScore: item.rating ?? null,

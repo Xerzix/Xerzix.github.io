@@ -4,7 +4,9 @@
 // the title up in Lumina's own catalogue.
 //
 // The same page also serves /catalog/:type/:id, where the Movies, TV Shows and Search pages lead.
-// There it speaks as Lumina only: the credit the data provider asks for is in About & Credits.
+// There it speaks as Lumina only: the credit the data provider asks for is in About & Credits. A
+// film with a verified source (js/core/free-sources.js) also has a Play button there, and says
+// where it plays from.
 import { h, announce, newUid } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { countryName, date, languageName, plural, runtime } from '../core/format.js';
@@ -13,21 +15,31 @@ import { artImg } from '../ui/artwork.js';
 import { emptyState, errorState, linkButton, loading, sectionHead } from '../ui/components.js';
 import { carousel } from '../ui/carousel.js';
 import { catalogTitle } from '../core/catalog-title.js';
-import { listButton, scoreBadge } from '../ui/card.js';
+import { listButton, playHref, scoreBadge } from '../ui/card.js';
+import { providerName, providerPage, rightsNote, sourceOf } from '../core/free-sources.js';
 import { catalogCard } from '../ui/feed-grid.js';
 import { hasFullCatalog, ownTitles } from '../core/full-catalog.js';
 import { ratingBadge, releaseDate, tmdbCredit, tmdbError, tmdbRow, typeLabel } from '../ui/tmdb.js';
-import { session } from '../core/session.js';
+import { library, session } from '../core/session.js';
 
 const enc = encodeURIComponent;
 
-function hero(t, { ours }) {
+const externalLink = (label, href) => h('a', { class: 'lm-link', href, target: '_blank', rel: 'noopener noreferrer' }, label);
+
+function playButton(title) {
+  const p = library.progressFor(title.id);
+  const resume = p && !p.completed && p.positionS >= 15;
+  return linkButton(resume ? 'Resume' : p?.completed ? 'Play again' : 'Play', playHref(title), { variant: 'primary', icon: 'play' });
+}
+
+function hero(t, { ours, source }) {
+  const title = ours ? catalogTitle(t, source) : null;
   const facts = h('div', { class: 'lm-meta' },
     t.year ? h('span', null, String(t.year)) : null,
     t.certification ? h('span', { class: 'lm-badge lm-badge--solid', title: 'US certification' }, t.certification) : null,
     t.type === 'movie' && t.runtimeMin ? h('span', null, runtime(t.runtimeMin)) : null,
     t.type === 'tv' && t.seasonCount ? h('span', null, plural(t.seasonCount, 'season')) : null,
-    ours ? scoreBadge(catalogTitle(t)) : ratingBadge(t, { long: true }));
+    ours ? scoreBadge(title) : ratingBadge(t, { long: true }));
   return h('section', { class: 'lm-detail__hero' },
     h('div', { class: 'lm-detail__backdrop', 'aria-hidden': 'true' },
       t.backdrop ? artImg({ src: t.backdrop.src, srcset: t.backdrop.srcset, sizes: '100vw', kind: 'backdrop', loading: 'eager', fetchpriority: 'high' }) : null),
@@ -48,9 +60,10 @@ function hero(t, { ours }) {
           ? h('div', { class: 'lm-detail__genres' }, ...t.genreIds.map((g) => h('a', { class: 'lm-tag lm-detail__genre', href: ours ? `#/${t.type === 'tv' ? 'tv' : 'movies'}?genre=${enc(g.name)}` : `#/explore/genre/${t.type}/${g.id}` }, g.name)))
           : null,
         h('p', { class: 'lm-detail__synopsis' }, t.overview || (ours ? 'No description yet.' : 'TMDB has no overview for this title yet.')),
-        h('p', { class: 'lm-detail__notice', role: 'note' }, icon('info', { size: 16 }), h('span', null, ours ? 'Coming soon: this title does not have a video on Lumina yet.' : 'Listed from The Movie Database for discovery. Search Lumina to see whether it is available to stream.')),
+        h('p', { class: 'lm-detail__notice', role: 'note' }, icon(source ? 'play' : 'info', { size: 16 }), h('span', null, source ? `Ready to watch, free, from the ${providerName(source)}.` : ours ? 'Coming soon: this title does not have a video on Lumina yet.' : 'Listed from The Movie Database for discovery. Search Lumina to see whether it is available to stream.')),
         h('div', { class: 'lm-detail__actions' },
-          ours ? listButton(catalogTitle(t), { size: undefined, variant: 'primary', label: true }) : null,
+          source ? playButton(title) : null,
+          ours ? listButton(title, { size: undefined, variant: source ? 'glass' : 'primary', label: true }) : null,
           ours ? linkButton(t.type === 'tv' ? 'More TV shows' : 'More movies', t.type === 'tv' ? '#/tv' : '#/movies', { variant: 'glass', icon: t.type === 'tv' ? 'tv' : 'film' }) : linkButton('Find on Lumina', `#/search?q=${enc(t.title)}`, { variant: 'primary', icon: 'search' }),
           ours ? null : h('a', { class: 'lm-btn lm-btn--glass', href: t.tmdbUrl, target: '_blank', rel: 'noopener noreferrer' }, h('span', null, 'View on TMDB'), icon('external', { size: 14 })),
           t.homepage ? h('a', { class: 'lm-btn lm-btn--ghost', href: t.homepage, target: '_blank', rel: 'noopener noreferrer' }, h('span', null, 'Official site'), icon('external', { size: 14 })) : null))));
@@ -117,7 +130,7 @@ function episodesSection(t, { signal }) {
     body);
 }
 
-function detailsSection(t, { ours }) {
+function detailsSection(t, { ours, source }) {
   const headingId = newUid('details');
   const rows = [];
   const add = (term, ...value) => {
@@ -139,6 +152,10 @@ function detailsSection(t, { ours }) {
   add('Original language', t.originalLanguage ? languageName(t.originalLanguage) : null);
   if (t.countries?.length) add(t.countries.length > 1 ? 'Countries' : 'Country', t.countries.map((c) => countryName(c)).join(', '));
   if (t.spokenLanguages?.length) add('Spoken languages', t.spokenLanguages.join(', '));
+  if (source) {
+    add('Video', 'Plays from the ', externalLink(providerName(source), providerPage(source)), '. Lumina keeps no copy.');
+    add('Rights', rightsNote(source), source.licence ? [' ', externalLink('Licence', source.licence.evidence)] : null);
+  }
   return h('section', { class: 'lm-detail__section lm-container', 'aria-labelledby': headingId },
     sectionHead('Details', { id: headingId }),
     h('dl', { class: 'lm-facts' }, ...rows));
@@ -177,12 +194,13 @@ export default async function render(ctx) {
     return wrap(loading());
   }
   ctx.setTitle(t.title);
-  const page = h('article', { class: 'lm-detail lm-tmdb-detail', 'data-type': t.type === 'tv' ? 'series' : 'movie' }, hero(t, { ours }));
+  const source = ours ? sourceOf(t) : null;
+  const page = h('article', { class: 'lm-detail lm-tmdb-detail', 'data-type': t.type === 'tv' ? 'series' : 'movie' }, hero(t, { ours, source }));
   const episodes = ours && t.type === 'tv' ? episodesSection(t, ctx) : null;
   if (episodes) page.append(episodes);
   const cast = castSection(t);
   if (cast) page.append(cast);
-  page.append(detailsSection(t, { ours }));
+  page.append(detailsSection(t, { ours, source }));
   if (t.recommendations?.length) {
     page.append(h('div', { class: 'lm-detail__similar' }, ours
       ? carousel({ id: 'more-like-this', title: 'More like this', items: t.recommendations, render: catalogCard })

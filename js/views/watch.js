@@ -7,10 +7,12 @@ import { toastError } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { LuminaPlayer } from '../player/player.js';
 import { parseTimeParam, episodeLabel } from '../player/helpers.js';
+import { parseCatalogId } from '../core/catalog-title.js';
 import { askForAccessCode, needsAccessCode } from '../player/access-code.js';
 
 export default async function render(ctx) {
   const titleId = ctx.params.id;
+  const film = parseCatalogId(titleId); // a film of the full catalogue
   const trailer = ctx.query.get('trailer') === '1';
   const startAt = parseTimeParam(ctx.query.get('t'));
   let episodeId = ctx.query.get('episode') || undefined;
@@ -27,7 +29,7 @@ export default async function render(ctx) {
     mode: api.mode,
     extras: partyButton ? [partyButton] : [],
     fetchTitle,
-    onBack: () => ctx.navigate(`/title/${encodeURIComponent(titleId)}`),
+    onBack: () => ctx.navigate(film ? `/catalog/${film.type}/${film.id}` : `/title/${encodeURIComponent(titleId)}`),
     onEpisodeRequest: (ep, { reason }) => switchEpisode(ep, reason),
     onMediaChange: (pb) => {
       const label = pb.episode && !trailer ? `${pb.title.title} · ${episodeLabel(pb.episode).split(' · ')[0]}` : pb.title.title;

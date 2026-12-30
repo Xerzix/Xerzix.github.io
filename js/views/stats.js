@@ -7,6 +7,7 @@ import { date, plural, relativeTime } from '../core/format.js';
 import { icon } from '../ui/icons.js';
 import { button, confirmDialog, emptyState, errorState, linkButton, loading, settingRow, toast, toastError, toggleSwitch } from '../ui/components.js';
 import { artImg } from '../ui/artwork.js';
+import { detailsHref } from '../ui/card.js';
 
 const enc = encodeURIComponent;
 
@@ -81,9 +82,9 @@ function genreBars(topGenres) {
 
 function titleRow(t, sub) {
   return h('li', { class: 'lm-stats__title' },
-    h('a', { class: 'lm-stats__thumb', href: `#/title/${enc(t.id)}`, tabindex: '-1', 'aria-hidden': 'true', style: t.palette?.[0] ? { '--card-tint': t.palette[0] } : undefined },
+    h('a', { class: 'lm-stats__thumb', href: detailsHref(t), tabindex: '-1', 'aria-hidden': 'true', style: t.palette?.[0] ? { '--card-tint': t.palette[0] } : undefined },
       artImg({ src: t.poster, srcset: t.posterSrcset, sizes: '80px', title: '', kind: 'poster' })),
-    h('span', { class: 'lm-stats__title-text' }, h('a', { href: `#/title/${enc(t.id)}` }, t.title), h('span', null, sub)));
+    h('span', { class: 'lm-stats__title-text' }, h('a', { href: detailsHref(t) }, t.title), h('span', null, sub)));
 }
 
 function statsBody(s) {

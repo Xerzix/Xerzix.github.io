@@ -109,6 +109,7 @@ function buildBackend(snapshot, library) {
   const now = () => new Date().toISOString();
 
   // ── Device-local state ──
+  // `films` keeps the details of played films of the full catalogue, as My List does for saved ones.
   const lib = () => store.get('local.library', { watchlist: [], progress: {}, history: [], collections: [], follows: [] });
   const saveLib = (l) => store.set('local.library', l);
   const profile = () => {
@@ -136,6 +137,50 @@ function buildBackend(snapshot, library) {
     return t;
   };
   const fromCatalog = async ({ type, id }) => (await import('./remote-catalog.js')).remoteCatalog.details(type, id);
+  /** js/core/free-sources.js with its list loaded: the only films of the full catalogue that play. */
+  const freeSources = async () => {
+    const free = await import('../core/free-sources.js');
+    await free.loadSources();
+    return free;
+  };
+  // Read before any page asks for progress, so finding a film's title needs no waiting.
+  let free = null;
+  const playedFilms = () => lib().films || {};
+  const withFilms = async () => {
+    if (!free && Object.keys(playedFilms()).length) free = await freeSources();
+  };
+  /** A film of the full catalogue that was played here, or null (also once its source is gone). */
+  function playedFilm(titleId) {
+    const saved = playedFilms()[titleId];
+    const source = saved && free?.sourceOf(saved.item);
+    return source && Date.now() - Date.parse(saved.savedAt) < KEEP_AT_MOST_MS ? catalogTitle(saved.item, source) : null;
+  }
+  const titleOf = (id) => byId.get(id) || playedFilm(id);
+  /** Any title that can have progress: Lumina's own, or a catalogue film with a verified source. */
+  async function requirePlayable(id) {
+    if (byId.has(id)) return byId.get(id);
+    const ref = parseCatalogId(id);
+    free ??= ref && await freeSources();
+    if (!ref || !free.sourceOf(ref)) return requireTitle(id);
+    return titleOf(id);
+  }
+  /** Playback of a catalogue film from its verified source, or an error that says why not. */
+  async function freePlayback(ref, titleId) {
+    free ??= await freeSources();
+    const source = free.sourceOf(ref);
+    if (!source) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this title yet.');
+    const [film] = await Promise.all([
+      // The film can play without the catalogue: the source knows its title and year.
+      fromCatalog(ref).then((item) => ({ item: savedItem(item), savedAt: now() }), () => playedFilms()[titleId] || { item: savedItem({ ...ref, title: source.title, year: source.year }), savedAt: now() }),
+      free.confirmSource(source),
+    ]);
+    const { item } = film;
+    const l = lib();
+    l.films = { ...l.films, [titleId]: film };
+    saveLib(l);
+    const saved = l.progress[progressKey(titleId)];
+    return { titleId, title: catalogTitle(item, source), episode: null, media: free.mediaOf(source), next: null, previous: null, resumeAt: saved && !saved.completed ? saved.positionS : 0 };
+  }
   /** A saved catalogue title, read again when it is a month old; never shown past six months. */
   async function freshItem(titleId, item, savedAt) {
     const age = Date.now() - Date.parse(savedAt || 0);
@@ -159,12 +204,12 @@ function buildBackend(snapshot, library) {
   function progressRows() {
     const l = lib();
     return Object.values(l.progress)
-      .filter((p) => byId.has(p.titleId))
-      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-      .map((p) => {
-        const t = byId.get(p.titleId);
+      .map((p) => ({ p, t: titleOf(p.titleId) }))
+      .filter(({ t }) => t)
+      .sort((a, b) => Date.parse(b.p.updatedAt) - Date.parse(a.p.updatedAt))
+      .map(({ p, t }) => {
         const ep = p.episodeId ? allEpisodes(t).find((e) => e.id === p.episodeId) : null;
-        return { ...p, episode: ep || null };
+        return { ...p, episode: ep || null, ...(t.item ? { title: t } : {}) };
       });
   }
 
@@ -224,10 +269,25 @@ function buildBackend(snapshot, library) {
       },
     },
     catalog: {
-      home: async () => composeFrontPage(titles, signals(), library),
+      home: async () => {
+        await withFilms();
+        return composeFrontPage(titles, signals(), library);
+      },
       titles: async (q) => search(index(), { ...parseSearchParams(q || {}), q: '' }),
-      title: async (id) => requireTitle(id),
-      similar: async (id) => ({ items: similarTitles(requireTitle(id), titles, 12) }),
+      title: async (id) => {
+        const ref = byId.has(id) ? null : parseCatalogId(id);
+        if (!ref) return requireTitle(id);
+        const [item, { sourceOf }] = await Promise.all([fromCatalog(ref), freeSources()]);
+        return catalogTitle(item, sourceOf(item));
+      },
+      similar: async (id) => {
+        const ref = byId.has(id) ? null : parseCatalogId(id);
+        if (!ref) return { items: similarTitles(requireTitle(id), titles, 12) };
+        const [item, { sourceOf }] = await Promise.all([fromCatalog(ref), freeSources()]);
+        // Films that can be watched come first.
+        const items = item.recommendations.map((r) => catalogTitle(r, sourceOf(r)));
+        return { items: [...items.filter((t) => t.playable), ...items.filter((t) => !t.playable)].slice(0, 12) };
+      },
       search: async (q) => search(index(), parseSearchParams(q || {})),
       suggest: async (q) => ({ suggestions: suggest(index(), q) }),
       genres: async () => {
@@ -236,6 +296,8 @@ function buildBackend(snapshot, library) {
         return { genres: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)) };
       },
       playback: async (titleId, { episodeId, role } = {}) => {
+        const film = byId.has(titleId) || role === 'trailer' ? null : parseCatalogId(titleId);
+        if (film) return freePlayback(film, titleId);
         const t = requireTitle(titleId);
         const { seasons, credits, license, ...summary } = t;
         let episode = null;
@@ -283,7 +345,7 @@ function buildBackend(snapshot, library) {
           if (byId.has(w.titleId)) return { ...w, title: byId.get(w.titleId) };
           if (!parseCatalogId(w.titleId)) return null;
           const fresh = await freshItem(w.titleId, item, savedAt);
-          return fresh && { ...w, title: catalogTitle(fresh) };
+          return fresh && { ...w, title: catalogTitle(fresh, (await freeSources()).sourceOf(fresh)) };
         }));
         return { items: items.filter(Boolean) };
       },
@@ -312,10 +374,11 @@ function buildBackend(snapshot, library) {
         saveLib(l);
         return { ok: true };
       },
-      continueWatching: async () => ({ items: progressRows().filter((p) => !p.completed && p.positionS >= 15).filter((p, i, arr) => arr.findIndex((x) => x.titleId === p.titleId) === i).map((p) => ({ ...p, title: byId.get(p.titleId) })) }),
+      continueWatching: async () => (await withFilms(), { items: progressRows().filter((p) => !p.completed && p.positionS >= 15).filter((p, i, arr) => arr.findIndex((x) => x.titleId === p.titleId) === i).map((p) => ({ ...p, title: titleOf(p.titleId) })) }),
       titleProgress: async (titleId) => ({ items: Object.values(lib().progress).filter((p) => p.titleId === titleId) }),
       saveProgress: async ({ titleId, episodeId = null, positionS, durationS = null, completed, watchedDelta = 0 }) => {
-        requireTitle(titleId);
+        // Written at once when it can be: the page may be closing, or the next view about to read it.
+        if (!titleOf(titleId)) await requirePlayable(titleId);
         if (profile().preferences.playback?.saveProgress === false) return { completed: false, positionS, durationS };
         const l = lib();
         const done = completed ?? !!(durationS && positionS / durationS >= 0.95);
@@ -333,10 +396,10 @@ function buildBackend(snapshot, library) {
         return { completed: done, positionS, durationS, updatedAt: ts };
       },
       markWatched: async (titleId, episodeId) => {
-        const t = requireTitle(titleId);
+        const t = await requirePlayable(titleId);
         const l = lib();
         const ts = now();
-        const targets = t.type === 'series' && !episodeId ? allEpisodes(t).map((e) => e.id) : [episodeId || null];
+        const targets = t?.type === 'series' && !episodeId ? allEpisodes(t).map((e) => e.id) : [episodeId || null];
         for (const ep of targets) l.progress[progressKey(titleId, ep)] = { titleId, episodeId: ep, positionS: 0, durationS: null, completed: true, updatedAt: ts };
         l.history.push({ id: Date.now(), titleId, episodeId: episodeId || null, watchedAt: ts, updatedAt: ts, seconds: 0 });
         saveLib(l);
@@ -351,14 +414,15 @@ function buildBackend(snapshot, library) {
         return { ok: true };
       },
       history: async (page = 1) => {
-        const items = [...lib().history].filter((h) => byId.has(h.titleId)).sort((a, b) => Date.parse(b.watchedAt) - Date.parse(a.watchedAt));
+        await withFilms();
+        const items = [...lib().history].filter((h) => titleOf(h.titleId)).sort((a, b) => Date.parse(b.watchedAt) - Date.parse(a.watchedAt));
         const pageSize = 50;
         return {
           total: items.length,
           page,
           pageSize,
           items: items.slice((page - 1) * pageSize, page * pageSize).map((h) => {
-            const t = byId.get(h.titleId);
+            const t = titleOf(h.titleId);
             const ep = h.episodeId ? allEpisodes(t).find((e) => e.id === h.episodeId) : null;
             return { ...h, title: t, episode: ep ? { id: ep.id, seasonNumber: ep.seasonNumber, number: ep.number, name: ep.name } : null };
           }),
@@ -374,13 +438,15 @@ function buildBackend(snapshot, library) {
         const l = lib();
         l.history = [];
         l.progress = {};
+        delete l.films;
         saveLib(l);
         return { ok: true };
       },
       stats: async () => {
         if (profile().preferences?.privacy?.statsEnabled === false) return { enabled: false };
         const { computeStats } = await import('../core/stats.js');
-        return computeStats(lib().history, titles);
+        await withFilms();
+        return computeStats(lib().history, [...titles, ...Object.keys(playedFilms()).map(playedFilm).filter(Boolean)]);
       },
     },
     collections: {
@@ -459,7 +525,9 @@ function buildBackend(snapshot, library) {
         const { respond } = await import('../core/velvia-engine.js');
         // The engine honours options.useHistory and the profile's privacy preference
         // (signals().useHistory), and skips completed films using progress.
-        return respond(titles, payload, signals());
+        // Films of the full catalogue stay out: its data may not be used for AI features.
+        const own = signals();
+        return respond(titles, payload, { ...own, progress: own.progress.filter((p) => byId.has(p.titleId)) });
       },
     },
     // The full catalogue, through the catalog service once one is set up (docs/CATALOG_SERVICE.md).

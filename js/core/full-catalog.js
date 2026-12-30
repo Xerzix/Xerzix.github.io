@@ -2,6 +2,7 @@
 import { api } from '../api/client.js';
 import { session } from './session.js';
 import { ownMatcher } from './catalog-feed.js';
+import { loadSources } from './free-sources.js';
 
 /** A kids profile, or any profile with a maturity limit. */
 export const isLimitedProfile = () => !!session.profile?.isKids || (session.profile?.maxAge ?? null) !== null;
@@ -14,7 +15,8 @@ export const isLimitedProfile = () => !!session.profile?.isKids || (session.prof
 export async function hasFullCatalog() {
   if (isLimitedProfile() && !session.isServer) return false;
   try {
-    return !!(await api.tmdb.status()).configured;
+    const [{ configured }] = await Promise.all([api.tmdb.status(), session.isServer ? null : loadSources()]);
+    return !!configured;
   } catch {
     return false;
   }

@@ -880,7 +880,7 @@ export class LuminaPlayer {
       container.replaceChildren(
         h('h3', { class: 'lm-player__recs-title' }, 'More like this'),
         h('ul', { class: 'lm-player__recs-list', role: 'list' }, ...items.slice(0, 6).map((s) => h('li', null,
-          h('a', { class: 'lm-player__rec', href: `#/title/${encodeURIComponent(s.id)}` },
+          h('a', { class: 'lm-player__rec', href: s.href || `#/title/${encodeURIComponent(s.id)}` },
             h('span', { class: 'lm-player__rec-art' }, artImg({ src: s.backdrop, srcset: s.backdropSrcset, sizes: '280px', title: s.title, kind: 'backdrop' })),
             h('span', { class: 'lm-player__rec-title' }, s.title),
             h('span', { class: 'lm-player__rec-meta' }, [s.year, s.type === 'series' ? 'Series' : 'Film'].filter(Boolean).join(' · ')))))));

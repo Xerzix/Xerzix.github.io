@@ -9,7 +9,8 @@ const MIN_MEMBER_RATINGS = 3;
 /**
  * @param {object[]} titles  Published summaries the profile may see.
  * @param {object} s         Signals:
- *   progress:   [{ titleId, episodeId, positionS, durationS, completed, updatedAt, episode? }]
+ *   progress:   [{ titleId, episodeId, positionS, durationS, completed, updatedAt, episode?, title? }]
+ *               `title` comes with a film of the full catalogue, which is not among `titles`
  *   watchlist:  [{ titleId, addedAt }]
  *   history:    [{ titleId, watchedAt }]
  *   ratings:    { [titleId]: 1..5 }          (the profile's own ratings)
@@ -23,7 +24,7 @@ export function composeHome(titles, s = {}) {
   const now = s.now ?? Date.now();
   const byId = new Map(titles.map((t) => [t.id, t]));
   const useHistory = s.useHistory !== false;
-  const progress = (s.progress || []).filter((p) => byId.has(p.titleId));
+  const progress = (s.progress || []).filter((p) => byId.has(p.titleId) || p.title);
   const watchlist = (s.watchlist || []).filter((w) => byId.has(w.titleId));
   const history = useHistory ? (s.history || []).filter((h) => byId.has(h.titleId)) : [];
   const ratings = s.ratings || {};
@@ -39,7 +40,7 @@ export function composeHome(titles, s = {}) {
   }
   const continueItems = [];
   for (const p of latestPerTitle.values()) {
-    const t = byId.get(p.titleId);
+    const t = byId.get(p.titleId) || p.title;
     const ratio = p.durationS ? p.positionS / p.durationS : 0;
     if (t.type === 'movie') {
       if (!p.completed && p.positionS >= 15 && ratio < 0.95) continueItems.push({ title: t, progress: ratio, positionS: p.positionS, durationS: p.durationS });

@@ -7,7 +7,7 @@ import { bus } from '../core/bus.js';
 import { library, refreshLibrary, session } from '../core/session.js';
 import { date, plural, runtime } from '../core/format.js';
 import { navigate } from '../core/router.js';
-import { titleCard } from '../ui/card.js';
+import { detailsHref, titleCard } from '../ui/card.js';
 import { icon } from '../ui/icons.js';
 import {
   applyFieldErrors, button, confirmDialog, emptyState, field, formValues, linkButton, openModal, segmented, tabs, toast, toastError,
@@ -271,10 +271,10 @@ async function historyTab(rerender) {
     const ep = item.episode ? `S${item.episode.seasonNumber}:E${item.episode.number} · ${item.episode.name}` : null;
     const watched = item.seconds > 0 ? `${runtime(item.seconds / 60)} watched` : 'Marked as watched';
     const li = h('li', { class: 'lm-hist__row' },
-      h('a', { class: 'lm-hist__thumb', href: `#/title/${enc(t.id)}`, tabindex: '-1', 'aria-hidden': 'true', style: t.palette?.[0] ? { '--card-tint': t.palette[0] } : undefined },
+      h('a', { class: 'lm-hist__thumb', href: detailsHref(t), tabindex: '-1', 'aria-hidden': 'true', style: t.palette?.[0] ? { '--card-tint': t.palette[0] } : undefined },
         artImg({ src: t.poster, srcset: t.posterSrcset, sizes: '80px', title: '', kind: 'poster' })),
       h('div', { class: 'lm-hist__text' },
-        h('a', { class: 'lm-hist__title', href: `#/title/${enc(t.id)}` }, t.title),
+        h('a', { class: 'lm-hist__title', href: detailsHref(t) }, t.title),
         ep ? h('span', { class: 'lm-hist__ep' }, ep) : null,
         h('span', { class: 'lm-hist__meta' }, h('time', { datetime: item.watchedAt }, when), ` · ${watched}`)),
       button('', {

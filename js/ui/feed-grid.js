@@ -3,6 +3,7 @@
 // The titles come from a feed (js/core/catalog-feed.js), which joins and de-duplicates them.
 import { h, announce, newUid } from '../core/dom.js';
 import { catalogTitle } from '../core/catalog-title.js';
+import { sourceOf } from '../core/free-sources.js';
 import { titleCard } from './card.js';
 import { button, emptyState, errorState, loading } from './components.js';
 
@@ -11,9 +12,9 @@ const PAGES_PER_STRETCH = 10;
 const count = (n) => n.toLocaleString('en-US');
 
 /** A card for a catalogue title, the same as any other card on Lumina. */
-export const catalogCard = (item) => titleCard(catalogTitle(item));
+export const catalogCard = (item) => titleCard(catalogTitle(item, sourceOf(item)), { showReady: true });
 
-const card = (entry) => h('li', null, entry.own ? titleCard(entry.own) : catalogCard(entry.item));
+const card = (entry) => h('li', null, entry.own ? titleCard(entry.own, { showReady: true }) : catalogCard(entry.item));
 
 const problem = (err) => (['TMDB_BUSY', 'RATE_LIMITED'].includes(err?.code)
   ? 'Lumina is busy right now.'

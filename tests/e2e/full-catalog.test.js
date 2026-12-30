@@ -2,12 +2,14 @@
 // service (workers/catalog), which talks to a stand-in for TMDB with 42,000 titles.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker from '../../workers/catalog/index.js';
 import { calls, control, fakeTmdb, library, ratingOf, startFakeTmdb, TOKEN } from '../helpers/fake-tmdb.js';
 import { config } from '../../server/config.js';
 import { gotoView, newPage, sessionCookie, startApp, startBrowser, startStaticServer } from './helpers.js';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const CLIP = readFileSync(new URL('../../media/test-fixtures/progressive/p360.webm', import.meta.url));
 const SERVICE = 'https://catalog.test';
 const movies = library.filter((t) => t.type === 'movie');
 const shows = library.filter((t) => t.type === 'series');
@@ -34,6 +36,15 @@ async function open(path, options = {}) {
     r.fulfill({ contentType: 'image/png', body: PIXEL });
   });
   await page.route('**/data/catalog-service.json', (r) => r.fulfill({ json: { service: options.service === undefined ? SERVICE : options.service } }));
+  // The free films are a list of made-up ones here, and the Archive is a stand-in with one short clip.
+  await page.route('**/data/free-sources.json', (r) => r.fulfill({ json: { checkedAt: '2026-12-30', movies: options.sources || [] } }));
+  page.archive = [];
+  await page.route('https://archive.org/**', (r) => {
+    const { pathname } = new URL(r.request().url());
+    page.archive.push(pathname);
+    if (pathname.startsWith('/metadata/')) return r.fulfill({ json: options.removed ? {} : { metadata: {}, files: [{ name: 'the film.mp4' }] }, headers: { 'access-control-allow-origin': '*' } });
+    return r.fulfill({ contentType: 'video/webm', body: CLIP });
+  });
   await page.route(`${SERVICE}/**`, async (r) => {
     const real = globalThis.fetch;
     globalThis.fetch = (url, init) => (String(url).startsWith('https://api.themoviedb.org') ? fakeTmdb(url, init) : real(url, init));
@@ -335,6 +346,97 @@ test('a kids profile on the Lumina server only ever sees titles rated for it', a
     await app.close();
     await fake.close();
   }
+});
+
+// Made-up films of 1930 in the stand-in for TMDB: numbers 100, 199, 298 and so on.
+const FREE = Array.from({ length: 60 }, (_, i) => 100 + i * 99);
+const sources = FREE.map((id) => ({ tmdbId: id, title: `Film ${id}`, year: 1930, item: `film-${id}`, file: 'the film.mp4', seconds: 600, height: 360 }));
+const playing = (page) => page.waitForFunction(() => document.querySelector('.lm-player video')?.currentTime > 0.2, null, { timeout: 20_000 });
+
+test('“Ready to watch” lists the films with a verified source, and nothing else', async () => {
+  const page = await open('/movies', { sources });
+  await atLeast(page, movies.length + 1);
+  // Lumina's own films with a video carry the mark too; no other title on this page does.
+  assert.equal(await page.locator('.lm-feed [data-catalog] .lm-badge--ready').count(), 0);
+  const own = await page.locator('.lm-feed .lm-badge--ready').count();
+  assert.ok(own > 0);
+  await page.click('[data-list="ready"]');
+  await page.waitForFunction(() => document.querySelectorAll('.lm-feed [data-catalog] .lm-badge--ready').length >= 12);
+  assert.match(page.url(), /list=ready/);
+  assert.match(await page.locator('.lm-disc-head__sub').textContent(), new RegExp(`^${60 + own} films you can play now, free\\.$`));
+  for (let i = 0; i < 40; i++) {
+    if (await page.locator('.lm-disc-more button:visible', { hasText: 'Load more' }).count() === 0) break;
+    await page.locator('.lm-disc-more button', { hasText: 'Load more' }).click();
+    await page.waitForTimeout(150);
+  }
+  const shown = await page.$$eval('.lm-feed [data-catalog]', (els) => els.map((e) => e.dataset.catalog));
+  const known = new Set(FREE.map((id) => `movie:${id}`));
+  assert.ok(shown.every((k) => known.has(k)), 'only films with a source');
+  // Titles with hardly any votes are left out of the list, so not every number shows.
+  assert.ok(shown.length > 50, String(shown.length));
+  assert.equal(await page.locator('.lm-feed .lm-card').count(), await page.locator('.lm-feed .lm-badge--ready').count());
+  assert.deepEqual(page.archive, [], 'the Archive is not contacted for a list');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('a film with a verified source plays from the Archive, and is remembered', async () => {
+  const page = await open('/catalog/movie/100', { sources });
+  await page.waitForSelector('text=Ready to watch, free, from the Internet Archive.');
+  assert.equal(await page.locator('.lm-facts a', { hasText: 'Internet Archive' }).getAttribute('href'), 'https://archive.org/details/film-100');
+  assert.match(await page.locator('.lm-facts').textContent(), /Released in 1930\..*public domain in the United States/);
+  await page.click('.lm-detail__actions a:has-text("Play")');
+  await playing(page);
+  assert.deepEqual([...new Set(page.archive)], ['/metadata/film-100', '/download/film-100/the%20film.mp4']);
+  assert.equal(await page.getAttribute('.lm-player', 'data-engine'), 'progressive');
+  // The player keeps a place once more than a second has been watched.
+  await page.waitForFunction(() => document.querySelector('.lm-player video').currentTime > 1.5);
+  await page.keyboard.press('k');
+  await page.waitForFunction(() => /catalog-movie-100/.test(JSON.stringify(JSON.parse(localStorage.getItem('lumina.local.library')).history)));
+  await page.goto(`${stat.base}/#/my-list/history`);
+  await page.waitForSelector('.lm-hist__title[href="#/catalog/movie/100"]');
+  // Half-way through, as the player would have saved it later on.
+  await page.evaluate(() => {
+    const key = 'lumina.local.library';
+    const lib = JSON.parse(localStorage.getItem(key));
+    lib.progress['catalog-movie-100::'] = { titleId: 'catalog-movie-100', episodeId: null, positionS: 300, durationS: 600, completed: false, updatedAt: new Date().toISOString() };
+    localStorage.setItem(key, JSON.stringify(lib));
+  });
+  await page.goto(`${stat.base}/?x#/`);
+  const card = page.locator('[data-title-id="catalog-movie-100"][data-variant="landscape"]');
+  await page.waitForSelector('.lm-row');
+  // Rows are drawn as they come near.
+  await page.waitForFunction(() => { window.scrollBy(0, 400); return document.querySelector('[data-title-id="catalog-movie-100"][data-variant="landscape"]'); }, null, { polling: 150 });
+  assert.equal(await card.locator('.lm-card__link').getAttribute('href'), '#/watch/catalog-movie-100');
+  assert.equal(await page.locator('.lm-card[data-title-id^="catalog-"]').count(), 1, 'the rest of the front page is unchanged');
+  await page.goto(`${stat.base}/#/catalog/movie/100`);
+  await page.waitForSelector('.lm-detail__actions a:has-text("Resume")');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('a film the Archive has removed says so, and is not looked for anywhere else', async () => {
+  const page = await open('/catalog/movie/100', { sources, removed: true });
+  const asked = new Set();
+  page.on('request', (r) => { if (r.resourceType() === 'media') asked.add(r.url()); });
+  await page.click('.lm-detail__actions a:has-text("Play")');
+  await page.waitForSelector('.lm-player__error h2:has-text("No longer available")');
+  assert.deepEqual([...asked], []);
+  assert.deepEqual(page.archive, ['/metadata/film-100']);
+  await page.context().close();
+});
+
+test('a title without a verified source has no Play button, and its watch address refuses', async () => {
+  const page = await open('/catalog/movie/101', { sources });
+  await page.waitForSelector('text=Coming soon: this title does not have a video on Lumina yet.');
+  assert.equal(await page.locator('.lm-detail__actions a', { hasText: /^(Play|Resume)/ }).count(), 0);
+  await page.goto(`${stat.base}/#/watch/catalog-movie-101`);
+  await page.waitForSelector('.lm-player__error h2:has-text("Not available to stream yet")');
+  assert.deepEqual(page.archive, []);
+  await page.goto(`${stat.base}/#/catalog/tv/900`);
+  await page.waitForSelector('.lm-episode');
+  assert.equal(await page.locator('a.lm-episode__link').count(), 0, 'episodes without a video are not links');
+  await page.context().close();
 });
 
 test('without a catalog service everything works as before', async () => {

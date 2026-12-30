@@ -33,7 +33,8 @@ Nothing is downloaded in bulk. A page of 20 is fetched when a visitor scrolls to
 
 - Entries in `data/library.json` always stay. They lead the Popular list, and a title that is in both places appears once, as your entry.
 - To give any other title a video, add it to `data/library.json` (`docs/CATALOG.md`) with its `videoSource`. From then on your entry, with its Play button, replaces the catalog one everywhere.
-- The front page only ever shows `data/library.json`.
+- The front page only ever shows `data/library.json`, plus catalog films you have started, in Continue Watching.
+- Old films with a verified free source have a Play button of their own: `docs/FREE_SOURCES.md`.
 - My List takes any title. For catalog titles it keeps a small copy of their details, read again every month and never kept past six months.
 - Profiles for kids or with a maturity limit (Lumina server only) get catalog titles whose official US rating fits. The server checks each one; a title with no rating, or one that cannot be read, is held back.
 

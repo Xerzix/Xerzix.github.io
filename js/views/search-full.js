@@ -36,7 +36,7 @@ export async function fullResults({ q, filters, sort, found, signal }) {
   const feed = createFeed({ fetchPage, match, accept, place: 'skip', atLeast: accept || isLimitedProfile() ? 12 : 1 });
   const id = newUid('beyond');
   return h('section', { class: 'lm-srch__more', 'aria-labelledby': id },
-    sectionHead(found ? 'More titles' : 'Titles', { id, subtitle: found ? 'Coming soon to Lumina' : undefined }),
+    sectionHead(found ? 'More titles' : 'Titles', { id, subtitle: 'Titles marked “Watch now” can be played. The others are listed for information.' }),
     feedGrid({
       feed,
       signal,
