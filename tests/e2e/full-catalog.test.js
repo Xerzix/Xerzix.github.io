@@ -56,7 +56,7 @@ test('Movies: Lumina’s titles first, then page after page as you scroll', asyn
   const first = await page.$$eval('.lm-feed > li .lm-card', (els, n) => els.slice(0, n).map((e) => e.dataset.titleId), movies.length);
   for (const t of movies) assert.ok((await page.locator(`.lm-feed [data-title-id="${t.id}"]`).count()) === 1, t.id);
   assert.ok(first.every(Boolean));
-  assert.match(await page.locator('.lm-disc-head__sub').textContent(), /30,000 films\. Scroll through the first 10,000/);
+  assert.match(await page.locator('.lm-disc-head__sub').textContent(), /More than 20,000 films\. Scroll through the first 10,000/);
   for (let i = 0; i < 4; i++) {
     const n = await cards(page).count();
     await bottom(page);
@@ -250,7 +250,7 @@ test('nothing names the data provider except About & Credits', async () => {
 });
 
 test('a catalogue address of one of Lumina’s own titles opens Lumina’s page', async () => {
-  const page = await open('/catalog/movie/900000');
+  const page = await open(`/catalog/movie/${movies[0].tmdbId}`);
   await page.waitForSelector(`.lm-detail__title:has-text("${movies[0].title}")`);
   assert.match(page.url(), new RegExp(`#/title/${movies[0].id}$`));
   await page.context().close();

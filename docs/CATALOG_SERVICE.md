@@ -25,7 +25,7 @@ The service answers only `https://xerzix.github.io`. For another address set the
 
 ## How many titles
 
-TMDB decides. It reports the size of every list, and the pages show that number. **It never serves more than 500 pages of 20 titles, so any one list stops at 10,000.** That is TMDB's rule, not a setting here. Each genre, decade, list and sort is a list of its own with its own 10,000, and search looks through everything.
+TMDB decides. It reports the size of every list, and the pages show that number. It stops counting at 20,000, so for the longest lists the pages say "More than 20,000". **It never serves more than 500 pages of 20 titles, so any one list stops at 10,000.** That is TMDB's rule, not a setting here. Each genre, decade, list and sort is a list of its own with its own 10,000, and search looks through everything.
 
 Nothing is downloaded in bulk. A page of 20 is fetched when a visitor scrolls to it.
 

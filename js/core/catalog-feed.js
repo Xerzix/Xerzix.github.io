@@ -18,13 +18,19 @@ const imageFile = (url) => /\/t\/p\/\w+(\/[^/?]+)$/.exec(url || '')?.[1] || null
 export const itemKey = (item) => `${item.type}:${item.id}`;
 
 /**
- * Finds Lumina's own entry for a catalogue item: the same kind, and the same artwork file, or
- * the same title within a year.
+ * Finds Lumina's own entry for a catalogue item of the same kind: by its catalogue number when
+ * the entry has one, otherwise by the same artwork file or the same title within a year.
  */
 export function ownMatcher(titles) {
+  const byNumber = new Map();
   const byImage = new Map();
   const byName = new Map();
   for (const t of titles) {
+    // A number is certain. Names are not: two films of one year can share a title.
+    if (t.tmdbId) {
+      byNumber.set(`${kindOf(t)}:${t.tmdbId}`, t);
+      continue;
+    }
     for (const url of [t.poster, t.backdrop]) {
       const file = imageFile(url);
       if (file) byImage.set(`${kindOf(t)}${file}`, t);
@@ -36,6 +42,7 @@ export function ownMatcher(titles) {
   }
   return (item) => {
     const kind = kindOf(item);
+    if (byNumber.has(`${kind}:${item.id}`)) return byNumber.get(`${kind}:${item.id}`);
     for (const image of [item.poster, item.backdrop]) {
       const found = byImage.get(`${kind}${imageFile(image?.src)}`);
       if (found) return found;

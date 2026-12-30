@@ -44,6 +44,7 @@ Only publish video you have the right to share: anything in this repository or a
 | `id` | Unique, lowercase with hyphens. It is in the page address, so keep it once people have it in My List. |
 | `title`, `description`, `year` | Shown on cards and the title page. |
 | `type` | `"movie"` or `"series"`. |
+| `tmdbId` | Optional: the title's number in the full catalog (`603` in `#/catalog/movie/603`). It makes sure your entry takes the place of exactly that title. Without it Lumina goes by artwork, or name and year. |
 | `poster`, `backdrop` | Image address: portrait 2:3 and landscape 16:9. Your own files work too, e.g. `"assets/posters/mine.jpg"`. |
 | `genres`, `rating` | Rating is a US code such as `PG-13` or `TV-MA`; it also drives parental controls. |
 | `releaseDate`, `durationMin`, `directors` | Movies. |

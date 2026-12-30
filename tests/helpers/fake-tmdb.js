@@ -22,13 +22,14 @@ function build(kind, total) {
     id, ...(movie ? { title, original_title: title, release_date: date } : { name: title, original_name: title, first_air_date: date }),
     overview: `About ${title}.`, poster_path: `/p-${kind}-${id}.jpg`, backdrop_path: `/b-${kind}-${id}.jpg`, original_language: 'en', ...extra,
   });
-  const known = library.filter((t) => (t.type === 'movie') === movie).map((t, i) => shape(900_000 + i, t.title, t.releaseDate || `${t.year}-03-01`, {
+  const known = library.filter((t) => (t.type === 'movie') === movie).map((t, i) => shape(t.tmdbId, t.title, t.releaseDate || `${t.year}-03-01`, {
     poster_path: file(t.poster), backdrop_path: file(t.backdrop), popularity: 5000 - i * 7, vote_average: 8.5 - i / 50, vote_count: 9000, genre_ids: [18],
   }));
-  const rest = Array.from({ length: total - known.length }, (_, i) => shape(i + 1, `${movie ? 'Film' : 'Show'} ${i + 1}`, `${1930 + (i * 7) % 99}-${two(1 + (i % 12))}-${two(1 + (i % 28))}`, {
+  const taken = new Set(known.map((t) => t.id));
+  const rest = Array.from({ length: total }, (_, i) => shape(i + 1, `${movie ? 'Film' : 'Show'} ${i + 1}`, `${1930 + (i * 7) % 99}-${two(1 + (i % 12))}-${two(1 + (i % 28))}`, {
     popularity: 4990 - i / 10, vote_average: ((i * 13) % 100) / 10, vote_count: (i * 17) % 1000, genre_ids: [genres[i % genres.length].id, genres[Math.floor(i / genres.length) % genres.length].id],
   }));
-  return [...known, ...rest];
+  return [...known, ...rest.filter((t) => !taken.has(t.id))].slice(0, total);
 }
 /** US ratings by id: some suit children, some do not, and every fifth title has none. */
 const MOVIE_RATINGS = ['G', 'PG', 'R', null, 'PG-13'];

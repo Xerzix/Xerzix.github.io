@@ -36,6 +36,12 @@ export function checkLibrary(library) {
     names.add(name);
     for (const key of ['title', 'poster', 'backdrop', 'description']) if (!t[key]) say(`"${key}" is missing.`);
     if (!['movie', 'series'].includes(t.type)) say('"type" must be "movie" or "series".');
+    if ('tmdbId' in t) {
+      if (!Number.isInteger(t.tmdbId) || t.tmdbId < 1) say('"tmdbId" must be a whole number (or leave it out).');
+      const number = `${t.type}:${t.tmdbId}`;
+      if (names.has(number)) say('this "tmdbId" is used twice.');
+      names.add(number);
+    }
     if (!(t.year > 1880 && t.year < 2200)) say('"year" is missing.');
     if (!t.genres?.length) say('"genres" is empty.');
     if (!RATINGS.has(t.rating)) say(`"rating" must be one of ${[...RATINGS].join(', ')}.`);

@@ -173,8 +173,16 @@ test('extra filters keep fetching until there is something to show, within a lim
   assert.equal(none.done, false);
 });
 
-test('titles are matched by artwork, or by name and year; near misses are not', () => {
+test('an entry with a catalogue number takes the place of that title only', () => {
   const match = ownMatcher(ownAll);
+  assert.equal(match({ type: 'movie', id: 329865, title: 'Renamed', year: 1900 })?.id, 'arrival');
+  assert.equal(match({ type: 'movie', id: 472349, title: 'Arrival', year: 2016 }), null, 'another film of the same name and year stays');
+  assert.equal(match({ type: 'tv', id: 329865, title: 'x', year: 2016 }), null);
+  assert.equal(new Set(library.titles.map((t) => `${t.type}:${t.tmdbId}`)).size, library.titles.length);
+});
+
+test('without a number, titles are matched by artwork, or by name and year; near misses are not', () => {
+  const match = ownMatcher(ownAll.map((t) => ({ ...t, tmdbId: null })));
   const film = ownMovies[0];
   assert.equal(match({ type: 'movie', title: 'Another name', year: 1900, poster: { src: `https://image.tmdb.org/t/p/w342${film.poster.slice(film.poster.lastIndexOf('/'))}` } })?.id, film.id);
   assert.equal(match({ type: 'movie', title: film.title.toUpperCase(), year: film.year + 1 })?.id, film.id);

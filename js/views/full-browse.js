@@ -5,7 +5,7 @@ import { h, debounce, newUid } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { plural } from '../core/format.js';
 import { createFeed, findGenre, genreNames } from '../core/catalog-feed.js';
-import { CLASSIC_BEFORE } from '../core/tmdb-catalog.js';
+import { CLASSIC_BEFORE, COUNTED_UP_TO } from '../core/tmdb-catalog.js';
 import { normalize } from '../core/text.js';
 import { isLimitedProfile, ownTitles } from '../core/full-catalog.js';
 import { session } from '../core/session.js';
@@ -116,7 +116,7 @@ export default async function fullBrowse(ctx, { type }) {
       return;
     }
     const total = Math.max(feed.totalResults, feed.items.length);
-    const kind = plural(total, noun[0], noun[1]).replace(/^\d+/, num(total));
+    const kind = total > COUNTED_UP_TO ? `More than ${num(COUNTED_UP_TO)} ${noun[1]}` : plural(total, noun[0], noun[1]).replace(/^\d+/, num(total));
     sub.textContent = feed.totalResults > feed.reachable
       ? `${kind}${state.genre ? ` in ${state.genre}` : ''}. Scroll through the first ${num(feed.reachable)}, or choose a genre or decade to reach the rest.`
       : `${kind}${state.genre ? ` in ${state.genre}` : ''} to browse.`;

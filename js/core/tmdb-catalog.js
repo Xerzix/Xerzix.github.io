@@ -8,6 +8,8 @@
 export const TMDB_ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 /** TMDB never serves results past page 500, whatever total_pages says. */
 export const MAX_PAGE = 500;
+/** TMDB counts long lists only this far: a total above it means "more than this". */
+export const COUNTED_UP_TO = 20_000;
 
 const MINUTE = 60_000;
 const TTL = { list: 10 * MINUTE, search: 5 * MINUTE, genres: 12 * 60 * MINUTE, details: 6 * 60 * MINUTE };

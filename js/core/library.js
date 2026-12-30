@@ -96,6 +96,7 @@ export function entryToTitle(entry, { rank = 1000, addedAt = null } = {}) {
     id: entry.id,
     type: series ? 'series' : 'movie',
     title: entry.title,
+    tmdbId: entry.tmdbId ?? null,
     originalTitle: null,
     tagline: entry.tagline || null,
     synopsis: entry.description || '',
