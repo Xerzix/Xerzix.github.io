@@ -382,17 +382,17 @@ test('keyboard: Report and Block dialogs hand focus back; validation errors are 
   await page.context().close();
 });
 
-test('Preview mode explains that reviews and creator tools need the Lumina server', async () => {
+test('static hosting says plainly that reviews and creator tools are not open yet', async () => {
   const page = await newPage(browser, { base: stat.base });
   await page.goto(`${stat.base}/#/title/${TITLE}`);
   await page.waitForSelector('#reviews .lm-reviews__preview');
-  assert.match(await page.textContent('#reviews .lm-reviews__preview'), /Reviews live on the Lumina server/);
+  assert.match(await page.textContent('#reviews .lm-reviews__preview'), /Reviews aren’t open yet/);
   assert.equal(await page.locator('#reviews form').count(), 0);
 
   // The Creators page still informs, but does not offer an application it cannot send.
   await page.goto(`${stat.base}/#/creators`);
   await page.waitForSelector('#apply .lm-notice');
-  assert.match(await page.textContent('#apply'), /Preview mode/);
+  assert.match(await page.textContent('#apply'), /Applications aren’t open yet/);
   assert.equal(await page.locator('#apply form').count(), 0);
   assert.ok(await page.locator('.lm-steps__item').count() === 6);
 

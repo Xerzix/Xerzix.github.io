@@ -79,20 +79,21 @@ test('header search suggests catalog titles as you type', async () => {
   await page.context().close();
 });
 
-test('Preview mode (static hosting): banner, local My List, server-only features explained', async () => {
+test('static hosting: opens on the front page, local My List, account features explained', async () => {
   const page = await newPage(browser, { base: stat.base });
   await page.goto(stat.base);
-  await page.waitForSelector('.lm-preview-banner');
-  assert.equal(await page.getAttribute('html', 'data-mode'), 'static');
   await page.waitForSelector('.lm-hero__title');
+  assert.equal(await page.getAttribute('html', 'data-mode'), 'static');
+  assert.equal(await page.locator('.lm-preview-banner').count(), 0);
   // Add the featured title to My List from the banner; it persists on this device.
   const listBtn = page.locator('.lm-hero [data-list-toggle]');
   await listBtn.click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('lumina.local.library') || '{}').watchlist?.length === 1);
-  // Account features show the "needs the Lumina server" panel instead of fake forms.
+  // Account features show a "coming soon" panel instead of fake forms.
   await page.goto(`${stat.base}/#/login`);
   await page.waitForSelector('.lm-server-required');
-  assert.match(await page.textContent('.lm-server-required h1'), /needs the Lumina server/);
+  assert.equal(await page.textContent('.lm-server-required h1'), 'Signing in');
+  assert.match(await page.textContent('.lm-server-required'), /Coming soon/);
   await page.context().close();
 });
 

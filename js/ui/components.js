@@ -220,15 +220,14 @@ export function errorState(err, { retry } = {}) {
   });
 }
 
-/** Panel shown in Preview mode for features that need the Lumina server. */
+/** Panel shown on static hosting for features that need the Lumina server. */
 export function serverRequired(feature = 'This part of Lumina') {
   return h('div', { class: 'lm-server-required' },
     h('div', { class: 'lm-panel' },
       icon('lantern', { size: 44 }),
-      h('span', { class: 'lm-eyebrow' }, 'Preview mode'),
-      h('h1', null, `${feature} needs the Lumina server`),
-      h('p', null, 'You are viewing Lumina on static hosting, which can browse and play the open catalog and keep your list on this device. Accounts, profiles, reviews, creator uploads and administration run on the Lumina server.'),
-      h('p', null, 'To run it: ', h('code', null, 'npm start'), ' — see the README for setup.'),
+      h('span', { class: 'lm-eyebrow' }, 'Coming soon'),
+      h('h1', null, feature),
+      h('p', null, 'Member accounts are not open yet. You can browse everything on Lumina, and your list and settings are saved on this device.'),
       h('a', { class: 'lm-btn lm-btn--primary', href: '#/' }, h('span', null, 'Back to browsing'))));
 }
 

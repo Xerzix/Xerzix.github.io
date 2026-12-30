@@ -1,5 +1,5 @@
 // Keeps index.html's <link rel="modulepreload"> list equal to the static import graph of the
-// app shell and the home view. Without it the browser discovers modules one import level at a
+// app shell, the home view and the static backend. Without it the browser discovers modules one import level at a
 // time, which costs a round trip per level (about a second on a throttled phone).
 //
 //   node scripts/module-preload.mjs           rewrite the list in index.html
@@ -9,7 +9,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ENTRIES = ['js/main.js', 'js/views/home.js'];
+// The static backend is imported dynamically, but it is what GitHub Pages visitors need first.
+const ENTRIES = ['js/main.js', 'js/views/home.js', 'js/api/static-backend.js'];
 const START = '<!-- modulepreload:start (npm run preload:sync) -->';
 const END = '<!-- modulepreload:end -->';
 

@@ -22,17 +22,18 @@ export const ROUTES = [
   { path: '/movies', load: () => import('./views/browse.js'), title: 'Movies', page: 'browse' },
   { path: '/tv', load: () => import('./views/browse.js'), title: 'TV Shows', page: 'browse' },
   { path: '/new', load: () => import('./views/browse.js'), title: 'New Releases', page: 'browse' },
+  { path: '/recently-added', load: () => import('./views/browse.js'), title: 'Recently Added', page: 'browse' },
   { path: '/trending', load: () => import('./views/browse.js'), title: 'Trending', page: 'browse' },
   { path: '/genres', load: () => import('./views/genres.js'), title: 'Genres', page: 'genres' },
   { path: '/genres/:genre', load: () => import('./views/genres.js'), title: 'Genres', page: 'genres' },
   { path: '/discover', load: () => import('./views/discover.js'), title: 'Discover', page: 'discover' },
   // Explore: the live TMDB catalogue (needs the server, which holds the TMDB credential).
-  { path: '/explore', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'The TMDB catalogue' },
-  { path: '/explore/search', load: () => import('./views/explore.js'), title: 'Search TMDB', page: 'explore', server: true, feature: 'The TMDB catalogue' },
-  { path: '/explore/genres', load: () => import('./views/explore.js'), title: 'Explore genres', page: 'explore', server: true, feature: 'The TMDB catalogue' },
-  { path: '/explore/genre/:type/:genre', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'The TMDB catalogue' },
-  { path: '/explore/title/:type/:id', load: () => import('./views/tmdb-title.js'), title: '', page: 'title', server: true, feature: 'The TMDB catalogue' },
-  { path: '/explore/:list', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'The TMDB catalogue' },
+  { path: '/explore', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'Explore' },
+  { path: '/explore/search', load: () => import('./views/explore.js'), title: 'Search Explore', page: 'explore', server: true, feature: 'Explore' },
+  { path: '/explore/genres', load: () => import('./views/explore.js'), title: 'Explore genres', page: 'explore', server: true, feature: 'Explore' },
+  { path: '/explore/genre/:type/:genre', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'Explore' },
+  { path: '/explore/title/:type/:id', load: () => import('./views/tmdb-title.js'), title: '', page: 'title', server: true, feature: 'Explore' },
+  { path: '/explore/:list', load: () => import('./views/explore.js'), title: 'Explore', page: 'explore', server: true, feature: 'Explore' },
   { path: '/title/:id', load: () => import('./views/title.js'), title: '', page: 'title' },
   { path: '/watch/:id', load: () => import('./views/watch.js'), title: 'Watching', page: 'watch', layout: 'immersive' },
   { path: '/search', load: () => import('./views/search.js'), title: 'Search', page: 'search' },
@@ -83,12 +84,13 @@ export function setAppearance(next, { persistLocal = true } = {}) {
 
 function updateParticles() {
   const kind = appearance.animation ? ENV_PARTICLES[appearance.environment] ?? null : null;
-  const immersive = document.body.dataset.layout === 'immersive';
+  // Petals never drift over the player or the front page's artwork.
+  const hidden = document.body.dataset.layout === 'immersive' || document.body.dataset.page === 'home';
   for (const [field, scale] of [[backField, 1], [frontField, 1]]) {
     if (!field) continue;
     field.setKind(kind);
     field.setIntensity((appearance.petalIntensity ?? 0.6) * scale);
-    if (!kind || immersive) field.halt();
+    if (!kind || hidden) field.halt();
     else {
       field.start();
       field.resume();
@@ -147,11 +149,7 @@ export async function boot() {
 
   mountHeader(document.getElementById('lm-header'));
   mountFooter(document.getElementById('lm-footer'));
-  if (mode === 'static') {
-    document.getElementById('lm-header').after(h('div', { class: 'lm-preview-banner', role: 'note' },
-      h('strong', null, 'Preview'),
-      h('span', null, 'Browsing the open catalog on static hosting. Your list and progress stay on this device; accounts, reviews and uploads need the Lumina server.')));
-  } else if (session.notice?.message) {
+  if (session.notice?.message) {
     // Set by staff in the admin dashboard (Settings → Maintenance message).
     document.getElementById('lm-header').after(h('div', { class: 'lm-preview-banner', role: 'status' },
       h('strong', null, 'Notice'),
@@ -166,7 +164,8 @@ export async function boot() {
 
   await introDone;
   // Opening Lumina (no deep link) starts at "Who's watching?", once per browser session.
-  if ((!location.hash || location.hash === '#/' || location.hash === '#') && !identityChosen()) {
+  // Static hosting has no accounts to choose from, so it opens straight on the front page.
+  if (mode === 'server' && (!location.hash || location.hash === '#/' || location.hash === '#') && !identityChosen()) {
     history.replaceState(null, '', '#/whos-watching');
   }
   defineRoutes(ROUTES);

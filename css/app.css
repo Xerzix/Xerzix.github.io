@@ -127,42 +127,6 @@
   height: 14px;
 }
 
-.lm-nav__link--velvia {
-  color: var(--lm-gold);
-}
-
-.lm-nav__link--velvia svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* The Browse menu is always shown; its entries that mirror a bar link appear only once
-   the bar hides that link. Breakpoints are set so the bar never runs under the search,
-   bell and profile tools (measured with the web fonts loaded, signed in and out). */
-@media (min-width: 1321px) {
-  .lm-nav__more [data-more-priority='3'] {
-    display: none;
-  }
-}
-
-@media (min-width: 1201px) {
-  .lm-nav__more [data-more-priority='2'] {
-    display: none;
-  }
-}
-
-@media (max-width: 1320px) {
-  .lm-nav [data-priority='3'] {
-    display: none;
-  }
-}
-
-@media (max-width: 1200px) {
-  .lm-nav [data-priority='2'] {
-    display: none;
-  }
-}
-
 @media (max-width: 980px) {
   .lm-nav {
     display: none;
@@ -614,7 +578,7 @@ body[data-layout='immersive'] .lm-preview-banner {
   display: none;
 }
 
-/* Preview-mode banner (static hosting) */
+/* Notice under the header (maintenance message set by staff) */
 .lm-preview-banner {
   position: relative;
   z-index: var(--lm-z-content);

@@ -14,12 +14,14 @@ import { createServer } from 'node:http';
 process.env.NODE_ENV = 'test';
 process.env.MAIL_TRANSPORT = 'log';
 
-export async function startTestServer({ seed = true } = {}) {
+// `library: true` also seeds data/library.json; most tests use the small original catalog.
+export async function startTestServer({ seed = true, library = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'lumina-test-'));
   process.env.STORAGE_DIR = join(dir, 'storage');
   const { createApp } = await import('../../server/app.js');
   const { config } = await import('../../server/config.js');
   config.storageDir = join(dir, 'storage');
+  config.seedLibrary = library;
   const { app, db, services } = await createApp({ dbFile: join(dir, 'test.db'), seed });
   const server = createServer(app.handler());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

@@ -4,7 +4,8 @@
 
 - **Runs two ways**
   - **With the Lumina server:** full platform — accounts, five profiles per account, reviews, creator uploads, administration, notifications and watch parties.
-  - **On static hosting (GitHub Pages) as *Preview mode*:** browse, search, detail pages and playback of the open catalog, with My List, progress and appearance kept on the device. Account features say plainly that they need the server.
+  - **On static hosting (GitHub Pages), called *Preview mode* in the code:** the front page, browse, search, detail pages and playback, with My List, progress and appearance kept on the device. Account features say they are coming soon.
+- **One file for the front page:** titles, posters, rows and video sources live in `data/library.json`. See **`docs/CATALOG.md`** to edit an entry or connect your own video.
 - **Build-free:** vanilla ES modules and CSS custom properties.
 - **Zero runtime npm dependencies on the server:** Node's built-in `node:http` and `node:sqlite`. `@anthropic-ai/sdk` is optional and loaded only when Velvia is configured to use Claude.
 
@@ -25,11 +26,11 @@ Open http://localhost:8080. The intro plays on the first visit only (Settings �
 - A browser lists at most **five identities**. The database enforces it, and so does the API, which returns `409 IDENTITY_LIMIT` for a sixth. Remove one under “Manage identities” (the account and its data are kept) to add another.
 - **Switching** (opening screen, the avatar menu → *Switch account*, or *Settings → Account & profiles*) asks for that account’s password, unless “Keep me signed in on this device” was chosen there (30 days, cleared on sign-out). Every switch ends the current session and creates a new one on the server; nothing is just relabelled in the browser.
 - Usernames are unique regardless of case (a unique database index). Accounts created before usernames existed get one automatically on first start (e.g. `hana.sato`); it can be changed under Settings → Account & profiles → Edit profile.
-- Separate accounts need the Lumina server. On static hosting (Preview mode, e.g. GitHub Pages) the opening screen explains this and lets visitors continue to the open catalog.
+- Separate accounts need the Lumina server. On static hosting (e.g. GitHub Pages) this screen is skipped and visitors land on the front page.
 
 ## Explore: the live TMDB catalogue
 
-**Explore** (`#/explore`, in the Browse menu and the footer) browses [The Movie Database (TMDB)](https://www.themoviedb.org/) live: trending titles, popular and top-rated films and series, every TMDB genre, search across films and series, and title pages with poster, backdrop, overview, release date, certification, TMDB rating, cast, crew and recommendations. Lists load more pages as you scroll (or with **Load more**), up to TMDB's limit of 500 pages per list. Lumina's own search page links to the same words on TMDB.
+**Explore** (`#/explore`, in the profile menu and the footer when the Lumina server is running) browses [The Movie Database (TMDB)](https://www.themoviedb.org/) live: trending titles, popular and top-rated films and series, every TMDB genre, search across films and series, and title pages with poster, backdrop, overview, release date, certification, TMDB rating, cast, crew and recommendations. Lists load more pages as you scroll (or with **Load more**), up to TMDB's limit of 500 pages per list. Lumina's own search page links to the same words on TMDB.
 
 **Setting the credential.** TMDB gives two credentials at https://www.themoviedb.org/settings/api; set **one** of them in a file named `.env` in the repository root (next to `package.json`). `.env` is gitignored, so it is never committed.
 
@@ -42,7 +43,7 @@ TMDB_API_TOKEN=<your long "API Read Access Token">       # v4 token (starts with
 
 Restart the server after changing `.env`. Only the server talks to TMDB (`/api/tmdb/*`, see `docs/API.md`); the browser receives titles and public image URLs, never the credential. Responses are cached in memory (lists 10 minutes, details and genres for hours). Without a credential, Explore says it is not set up; if TMDB is down or rate-limits, it says so with **Try again**, and Lumina's own catalogue keeps working. In Preview mode (GitHub Pages) Explore explains that it needs the server.
 
-**Attribution.** Explore pages, title pages and the footer carry TMDB's required notice (“This product uses the TMDB API but is not endorsed or certified by TMDB”) and a link to TMDB. To show TMDB's official logo in that credit, save it from https://www.themoviedb.org/about/logos-attribution as `assets/brand/tmdb-logo.svg`; until then the credit shows the name “TMDB” in text. TMDB titles are for discovery: they are never playable unless they are also in Lumina's own catalogue with authorised media.
+**Attribution.** Explore pages and Settings → About & Credits (linked from every footer) carry TMDB's required notice (“This product uses the TMDB API but is not endorsed or certified by TMDB”) and a link to TMDB. To show TMDB's official logo in that credit, save it from https://www.themoviedb.org/about/logos-attribution as `assets/brand/tmdb-logo.svg`; until then the credit shows the name “TMDB” in text. TMDB titles are for discovery: they are never playable unless they are also in Lumina's own catalogue with authorised media.
 
 ## Real artwork (TMDB)
 
@@ -53,7 +54,7 @@ Restart the server after changing `.env`. Only the server talks to TMDB (`/api/t
   3. Run `npm run artwork:sync` (or Admin → Content → **Sync artwork**; per title: *Sync artwork from TMDB*). Then `npm run catalog:export` to refresh the Preview snapshot.
 - Matching is strict: same title (ignoring accents, punctuation and a leading “The”) and a release year within one. Staff can pin a TMDB id in the title editor. Without a match a title keeps **no** artwork and shows the Lumina fallback — never a guessed or unrelated poster. Lumina key art and staff-chosen images are never overwritten.
 - Metadata responses are cached in the database (7 days); images are downloaded once and served from `/media/artwork/tmdb/…` with long-lived caching, in responsive sizes (`srcset`, lazy loading). If TMDB is down, the site keeps working: cached images still load, and anything missing shows the fallback.
-- **Attribution and terms:** TMDB requires the notice “This product uses the TMDB API but is not endorsed or certified by TMDB” (shown in Settings → About) and credit where its data appears (title pages link “Artwork: TMDB”). TMDB images belong to their rights holders; use them under TMDB’s terms of use (non-commercial use is free; commercial use needs a TMDB licence).
+- **Attribution and terms:** TMDB requires the notice “This product uses the TMDB API but is not endorsed or certified by TMDB” (shown in Settings → About & Credits, which every page’s footer links to). TMDB images belong to their rights holders; use them under TMDB’s terms of use (non-commercial use is free; commercial use needs a TMDB licence).
 - **Artwork is not a streaming licence.** A title is playable only when it has authorised, ready media. Titles added for reference can be marked **Catalog only** in the title editor: they show their metadata and artwork with “Not available to stream on Lumina”, never a Play button.
 
 For **Preview mode**, serve the repository root with any static file server (GitHub Pages does this). The frontend detects that `/api` is missing and switches modes on its own.
@@ -67,6 +68,9 @@ For **Preview mode**, serve the repository root with any static file server (Git
 | `npm run test:e2e` | Browser tests with Playwright (Chromium) |
 | `npm run db:migrate` / `db:seed` | Apply migrations / seed an empty catalog |
 | `npm run admin:create -- <email>` | Create or promote an administrator |
+| `npm run library:check` | Check `data/library.json` for mistakes |
+| `npm run video:connect -- <title id> <video source>` | Connect a video to a title (`docs/VIDEO_HOSTING.md`) |
+| `npm run secrets:scan [-- --history]` | Look for credentials in the files, or in the whole history |
 | `npm run catalog:export` | Write `data/catalog.json` (the Preview-mode snapshot) from the database |
 | `npm run artwork:sync [-- --force] [-- <id>…]` | Match titles to TMDB by title and year and store their real artwork (needs `TMDB_API_TOKEN`) |
 | `npm run art:key-art` | Render the Garden Hours poster from a frame of the series (Playwright) |
@@ -102,6 +106,9 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 
 ## Documentation
 - `docs/AUDIT.md`: phase 1 audit of the original site and the decisions it led to
+- `docs/CATALOG.md`: the front-page catalog — editing titles and connecting videos
+- `docs/VIDEO_HOSTING.md`: choosing a video host, costs, and playing protected video
+- `docs/CREDENTIAL_ROTATION.md`: the exposed API keys and how to retire them
 - `docs/ARCHITECTURE.md`: layout and code conventions
 - `docs/DESIGN_SYSTEM.md`: tokens and components
 - `docs/API.md`: HTTP API reference
@@ -121,10 +128,10 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 - Admin dashboard: notifications (including follows of series, genres and creators), curated genres and editorial collections, artwork sync, and draft legal pages.
 - Delivery: Brotli/gzip for text assets and API JSON, a preloaded module graph and a single variable UI font (`docs/STREAMING.md` §4).
 
-**Tests:** `npm test` passes 353 of 353 tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` passes 75 of 75 in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
+**Tests:** `npm test` runs 382 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 86 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
 
 **Known gaps**
-- **Phone page load is closer but still misses its target.** Emulated mid-range phone LCP went from about 6 s to about 4 s, against a 2.5 s target. The hero backdrop is the remaining cost; the options are in `docs/STREAMING.md` §4.
+- **Phone page load is closer but still misses its target.** Emulated mid-range phone LCP went from about 6 s to about 3 s, against a 2.5 s target, and stays there with 5,000 titles in the catalog. The hero backdrop is the remaining cost; the options are in `docs/STREAMING.md` §4.
 - **Streaming metrics are not measured.** Time to first frame and rebuffering need real devices and the production telemetry. This test Chromium cannot decode H.264.
 - **External services are not connected:** email delivery, malware scanning, payments, DRM, and multi-instance pub/sub (see `docs/AUDIT.md` §6). Velvia's AI conversation needs an API key; otherwise the built-in engine answers.
 - **The open movies show the Lumina fallback cover** until an administrator runs the artwork sync with `TMDB_API_TOKEN` set (Admin → Content → **Sync artwork**, or `npm run artwork:sync`), then `npm run catalog:export` for the GitHub Pages preview.
@@ -150,4 +157,4 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 The pages in `content/legal/` are **drafts for legal review**, not documents in effect.
 
 ## Legacy files
-`watch.html`, `media.html` and `stream.html` were the previous version's pages. Their contents (third-party embeds and hard-coded API credentials) have been removed, and each now redirects to the home page. The old TMDB and OMDb credentials are still in git history, so **rotate them**; see `docs/AUDIT.md`.
+`watch.html`, `media.html` and `stream.html` were the previous version's pages. Their contents (third-party embeds and hard-coded API credentials) have been removed, and each now redirects to the home page. The old TMDB and OMDb credentials are still in git history, so **rotate them**; see `docs/CREDENTIAL_ROTATION.md`.

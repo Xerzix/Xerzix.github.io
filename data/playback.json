@@ -1,0 +1,5 @@
+{
+  "about": "Where hosted videos play from. Everything here is public: never put a key or an access code in this file. See docs/VIDEO_HOSTING.md.",
+  "service": null,
+  "hosts": { "bunny": null, "cloudflare": null }
+}

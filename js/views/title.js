@@ -124,8 +124,7 @@ function heroSection(t, parts) {
     h('div', { class: 'lm-detail__shade', 'aria-hidden': 'true' }),
     h('div', { class: 'lm-container lm-detail__hero-inner' },
       h('div', { class: 'lm-detail__poster' },
-        artImg({ src: t.poster, srcset: t.posterSrcset, sizes: '(max-width: 640px) 40vw, 300px', alt: `${t.title} poster`, title: t.title, kind: 'poster', loading: 'eager' }),
-        t.artworkCredit ? h('a', { class: 'lm-detail__artcredit', href: t.artworkCredit.url, target: '_blank', rel: 'noopener noreferrer' }, `Artwork: ${t.artworkCredit.provider}`) : null),
+        artImg({ src: t.poster, srcset: t.posterSrcset, sizes: '(max-width: 640px) 40vw, 300px', alt: `${t.title} poster`, title: t.title, kind: 'poster', loading: 'eager' })),
       h('div', { class: 'lm-detail__intro' },
         h('p', { class: 'lm-eyebrow lm-detail__eyebrow' }, eyebrow),
         h('h1', { class: 'lm-detail__title' }, t.title),
@@ -140,6 +139,18 @@ function heroSection(t, parts) {
 }
 
 // ── Episodes ──────────────────────────────────────────────
+/** Before any episode has a video, the seasons are listed on their own instead of a long list. */
+function seasonsSection(t) {
+  const headingId = newUid('seasons');
+  return h('section', { class: 'lm-detail__section lm-container', 'aria-labelledby': headingId },
+    h('div', { class: 'lm-detail__section-head' }, sectionHead('Seasons', { id: headingId, subtitle: `${plural(t.seasonCount, 'season')} · ${plural(t.episodeCount, 'episode')}` })),
+    h('ul', { class: 'lm-seasons', role: 'list' }, ...t.seasons.map((s) => h('li', { class: 'lm-season' },
+      h('span', { class: 'lm-season__n', 'aria-hidden': 'true' }, String(s.number)),
+      h('div', null,
+        h('h3', { class: 'lm-season__name' }, s.name || `Season ${s.number}`),
+        h('p', { class: 'lm-muted lm-small' }, [s.year, plural(s.episodes.length, 'episode')].filter(Boolean).join(' · ')))))));
+}
+
 function episodesSection(t, state) {
   const headingId = newUid('eps');
   const seasons = t.seasons || [];
@@ -240,7 +251,7 @@ function detailsSection(t) {
   if (t.creator) add('Creator', t.creator.name, h('span', { class: 'lm-muted' }, ' · published through Lumina Creators'));
   add('Release date', t.releaseDate ? date(t.releaseDate, { year: 'numeric', month: 'long', day: 'numeric' }) : t.year ? String(t.year) : null);
   if (t.type === 'series') {
-    add('Runtime', t.runtimeMin ? `About ${runtime(t.runtimeMin)} per episode` : null, t.seasonCount ? h('span', { class: 'lm-muted' }, ` · ${plural(t.seasonCount, 'season')}, ${plural(t.episodeCount || 0, 'episode')}`) : null);
+    add(t.runtimeMin ? 'Runtime' : 'Length', t.runtimeMin ? `About ${runtime(t.runtimeMin)} per episode` : null, t.seasonCount ? h('span', { class: 'lm-muted' }, `${t.runtimeMin ? ' · ' : ''}${plural(t.seasonCount, 'season')}, ${plural(t.episodeCount || 0, 'episode')}`) : null);
   } else {
     add('Runtime', t.runtimeMin ? runtime(t.runtimeMin) : null);
   }
@@ -252,8 +263,8 @@ function detailsSection(t) {
   add('Original language', t.originalLanguage ? languageName(t.originalLanguage) : null);
   if (t.countries?.length) add(t.countries.length > 1 ? 'Countries' : 'Country', t.countries.map((c) => countryName(c)).join(', '));
   add('Audio languages', (t.audioLanguages || []).map((l) => languageName(l)).join(', '));
-  add('Subtitles', t.subtitleLanguages?.length ? t.subtitleLanguages.map((l) => languageName(l)).join(', ') : 'None available');
-  add('Supported resolutions', t.resolutions?.length
+  if (t.playable) add('Subtitles', t.subtitleLanguages?.length ? t.subtitleLanguages.map((l) => languageName(l)).join(', ') : 'None available');
+  if (t.playable) add('Supported resolutions', t.resolutions?.length
     ? h('ul', { class: 'lm-facts__list lm-facts__list--inline' }, ...t.resolutions.map((r) => h('li', null, resolutionLabel(r))))
     : h('span', { class: 'lm-muted' }, 'Resolutions are detected from the stream when playback starts'));
   add('Audio formats', (t.audioFormats || []).join(', '));
@@ -341,7 +352,7 @@ export default async function render(ctx) {
       ? linkButton(plan.label, plan.href, { variant: 'primary', size: 'lg', icon: 'play', attrs: { 'aria-label': `${plan.label}: ${t.title}${plan.episode ? `, episode “${plan.episode.name}”` : ''}` } })
       : t.availability === 'catalog'
         ? h('p', { class: 'lm-detail__notice', role: 'note' }, icon('info'), h('span', null, 'Listed for reference. Lumina does not have this title available to stream.'))
-        : button('Not yet available', { variant: 'primary', size: 'lg', icon: 'clock', disabled: true });
+        : h('p', { class: 'lm-detail__notice', role: 'note' }, icon('clock'), h('span', null, 'Coming soon to Lumina'));
     primary.replaceChildren(...[
       play,
       t.trailerMediaId ? linkButton('Trailer', `#/watch/${enc(t.id)}?trailer=1`, { variant: 'glass', size: 'lg', icon: 'film' }) : null,
@@ -464,12 +475,13 @@ export default async function render(ctx) {
   // Panels owned by the community, Velvia and playback areas.
   panels.reviews = mountPanel(() => reviewsPanel(t));
   panels.velvia = mountPanel(() => velviaPanel({ title: t }));
-  panels.quality = mountPanel(() => qualityPanel(t));
+  // Playback measurements and problem reports only make sense once there is a video.
+  panels.quality = t.playable ? mountPanel(() => qualityPanel(t)) : null;
   const visible = (n) => n && !n.hidden;
-  const reportBtn = mountPanel(() => qualityReportButton(t, t.type === 'series' ? state.plan.episode || null : null));
+  const reportBtn = t.playable && session.isServer ? mountPanel(() => qualityReportButton(t, t.type === 'series' ? state.plan.episode || null : null)) : null;
 
   // "Rate" leads to the reviews panel, so it is offered only while that panel is shown.
-  const rateBtn = panels.reviews ? button('Rate', { variant: 'ghost', size: 'sm', icon: 'star', onClick: () => scrollToPanel('reviews') }) : null;
+  const rateBtn = panels.reviews && session.isServer ? button('Rate', { variant: 'ghost', size: 'sm', icon: 'star', onClick: () => scrollToPanel('reviews') }) : null;
   if (rateBtn) {
     rateBtn.hidden = !visible(panels.reviews);
     const mo = new MutationObserver(() => { rateBtn.hidden = !visible(panels.reviews); });
@@ -501,7 +513,9 @@ export default async function render(ctx) {
   const page = h('article', { class: 'lm-detail', 'data-type': t.type },
     heroSection(t, { primary, secondary, resumeLine }));
 
-  if (t.type === 'series' && t.seasons?.length) {
+  if (t.type === 'series' && t.seasons?.length && !t.playable) {
+    page.append(seasonsSection(t));
+  } else if (t.type === 'series' && t.seasons?.length) {
     episodes = episodesSection(t, state);
     page.append(episodes);
   }

@@ -79,8 +79,10 @@
   transition: opacity var(--lm-dur-5) var(--lm-ease);
 }
 
-/* Pages dim the garden further so text stays readable; the home hero lets it breathe. */
-body[data-page='home'] .lm-garden { --env-brightness: 0.72; }
+/* Pages dim the garden further so text stays readable. */
+/* The front page belongs to the artwork: near-black, with only a trace of the garden. */
+body[data-page='home'] .lm-garden { --env-brightness: 0.16; }
+body[data-page='home'] .lm-petals { display: none; }
 body[data-layout='bare'] .lm-garden { --env-brightness: 0.82; }
 body[data-reading='true'] .lm-garden { --env-brightness: 0.28; }
 body[data-layout='immersive'] .lm-garden { display: none; }

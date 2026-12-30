@@ -1,5 +1,6 @@
 // Central configuration. Every value comes from the environment (optionally a .env file)
 // so no secret is ever committed or shipped to the browser.
+import { hostSettings } from './services/media/video-hosts.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +102,8 @@ export const config = {
       'https://commondatastorage.googleapis.com',
     ]),
     runWorkerInProcess: bool(env.TRANSCODE_IN_PROCESS, true),
+    // External video hosts: signing keys stay here, browsers get finished addresses.
+    hosts: hostSettings(env),
   },
 
   mail: {
@@ -126,6 +129,10 @@ export const config = {
     apiBase: (env.TMDB_API_BASE || 'https://api.themoviedb.org/3').replace(/\/$/, ''),
     imageBase: (env.TMDB_IMAGE_BASE || 'https://image.tmdb.org/t/p').replace(/\/$/, ''),
   },
+
+  // Seed the front-page library (data/library.json) next to the original catalog, and use its
+  // sections for the home page.
+  seedLibrary: bool(env.SEED_LIBRARY, true),
 
   monetization: { mode: env.MONETIZATION_MODE || 'free' },
 

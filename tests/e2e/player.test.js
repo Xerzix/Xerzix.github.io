@@ -357,7 +357,7 @@ test('Preview mode plays from data/catalog.json; watch parties explain they need
   await page.keyboard.press('k');
   await page.waitForFunction(() => document.querySelector('.lm-player video').paused);
   await page.goto(`${stat.base}/#/party/ABC234`);
-  await page.waitForSelector('.lm-server-required h1:has-text("Watch parties needs the Lumina server")');
+  await page.waitForSelector('.lm-server-required h1:has-text("Watch parties")');
   assert.deepEqual(page.errors, []);
   await page.context().close();
 });

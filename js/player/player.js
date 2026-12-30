@@ -29,6 +29,7 @@ const SAVE_EVERY_MS = 10_000;
 const STALL_HINT_MS = 6000;
 const STALL_ERROR_MS = 20_000;
 const NEXT_COUNTDOWN_S = 10;
+const REFRESH_AGAIN_MS = 30_000;
 
 const btn = (label, { variant = 'glass', size, iconName, onClick, className, attrs = {} } = {}) => h('button', {
   type: 'button', class: ['lm-btn', `lm-btn--${variant}`, size && `lm-btn--${size}`, className], onClick, ...attrs,
@@ -43,6 +44,7 @@ export class LuminaPlayer {
    *   onEpisodeRequest(episode, {reason})  play another episode (next, drawer, autoplay)
    *   onMediaChange(playback)             after a new playback is loaded
    *   onRetryLoad()     retry when no playback could be fetched at all
+   *   onRefresh()       fresh playback for the current media, when its signed address expired
    *   fetchTitle()      TitleDetail loader for the episodes drawer
    *   extras            nodes added to the top bar (e.g. "Start watch party")
    *   contained         render inside a container instead of fixed full-viewport
@@ -364,8 +366,7 @@ export class LuminaPlayer {
     else this.video.removeAttribute('crossorigin');
     this.subs.setStyle(this.subtitlePrefs());
 
-    this.sources = [{ kind: media.kind, src: media.src, variants: media.variants || [] }];
-    for (const f of media.fallbacks || []) if (f?.src) this.sources.push({ kind: f.kind || 'progressive', src: f.src, variants: f.variants || [] });
+    this.sources = this.sourcesOf(media);
 
     const requested = Number.isFinite(startAt) ? startAt : playback.resumeAt;
     this.resumeFrom = trailer || exact ? null : H.resumePosition(requested, media.durationS);
@@ -446,9 +447,43 @@ export class LuminaPlayer {
     }
   }
 
+  /** True when a failure looks like the signed address running out (and was not just renewed). */
+  addressExpired(err) {
+    const at = this.playback?.media?.expiresAt;
+    if (!at || !this.o.onRefresh || performance.now() - (this.refreshedAt ?? -Infinity) < REFRESH_AGAIN_MS) return false;
+    return Date.now() >= at * 1000 - 30_000 || [401, 403, 410].includes(err?.httpStatus);
+  }
+
+  /** Asks for a new signed address and carries on from the same position. */
+  async refreshAddress(position) {
+    const seq = this.loadSeq;
+    this.refreshedAt = performance.now();
+    this.setBuffering(true);
+    try {
+      const fresh = await this.o.onRefresh();
+      if (seq !== this.loadSeq || this.destroyed) return;
+      this.playback = { ...this.playback, media: fresh.media };
+      this.sources = this.sourcesOf(fresh.media);
+      await this.startSource(0, position, seq);
+      if (seq === this.loadSeq && !this.errorShown) this.tryPlay();
+    } catch (err) {
+      if (seq === this.loadSeq) this.showError(err);
+    }
+  }
+
+  sourcesOf(media) {
+    const list = [{ kind: media.kind, src: media.src, variants: media.variants || [] }];
+    for (const f of media.fallbacks || []) if (f?.src) list.push({ kind: f.kind || 'progressive', src: f.src, variants: f.variants || [] });
+    return list;
+  }
+
   onEngineError(err) {
     if (this.errorShown || this.destroyed) return;
     const pos = this.video.currentTime > 1 ? this.video.currentTime : this.resumeFrom;
+    if (this.addressExpired(err)) {
+      this.refreshAddress(pos);
+      return;
+    }
     this.telemetry?.recordError(err, { fatal: true, source: this.engine?.type || this.sources[this.sourceIndex]?.kind, host: this.engine?.host, position: pos, fallbackIndex: this.sourceIndex, height: this.engine?.currentHeight() });
     if (this.sourceIndex + 1 < this.sources.length) {
       const next = this.sourceIndex + 1;
@@ -933,6 +968,7 @@ export class LuminaPlayer {
     this.errorShown = null;
     // A watch party reloads at the party's position, not at the viewer's own.
     if (this.party && this.o.onRetryLoad) this.o.onRetryLoad();
+    else if (this.playback?.media?.expiresAt && this.o.onRefresh) this.refreshAddress(pos);
     else if (this.playback) this.load(this.playback, { startAt: pos, trailer: this.trailer });
     else this.o.onRetryLoad?.();
   }

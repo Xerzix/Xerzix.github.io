@@ -196,8 +196,8 @@ export function reviewsPanel(title) {
   function renderPreview() {
     summarySlot.replaceChildren(h('div', { class: 'lm-reviews__preview' },
       icon('lantern', { size: 32 }),
-      h('p', null, h('strong', null, 'Reviews live on the Lumina server.')),
-      h('p', { class: 'lm-muted lm-small' }, 'This copy of Lumina is running in Preview mode on static hosting. Member ratings, written reviews and replies appear when Lumina runs with its server — nothing here is simulated.')));
+      h('p', null, h('strong', null, 'Reviews aren’t open yet.')),
+      h('p', { class: 'lm-muted lm-small' }, 'Ratings, written reviews and replies will appear here once member accounts open.')));
     composerSlot.replaceChildren();
     toolbar.replaceChildren();
     list.replaceChildren();

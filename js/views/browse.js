@@ -1,4 +1,5 @@
-// Browse pages: Movies (/movies), TV Shows (/tv), New Releases (/new) and Trending (/trending).
+// Browse pages: Movies (/movies), TV Shows (/tv), Recently Added (/recently-added), New Releases
+// (/new) and Trending (/trending).
 import { h, announce, newUid } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { plural } from '../core/format.js';
@@ -259,6 +260,19 @@ async function newReleases(ctx) {
   return page;
 }
 
+// ── Recently Added ────────────────────────────────────────
+/** The same titles as the front page's Recently Added row, as a full page. */
+async function recentlyAdded(ctx) {
+  ctx.setTitle('Recently Added');
+  const home = await api.catalog.home();
+  const items = home.rows.find((r) => r.id === 'recent')?.items || [];
+  return h('div', { class: 'lm-page lm-container lm-disc' },
+    pageHead({ eyebrow: 'Browse', title: 'Recently Added', subtitle: 'The latest arrivals on Lumina.' }),
+    items.length
+      ? cardGrid(items)
+      : emptyState({ title: 'Nothing new just yet', message: 'New arrivals appear here as soon as they are added.', actions: [linkButton('Browse movies', '#/movies', { variant: 'primary' })] }));
+}
+
 // ── Trending ──────────────────────────────────────────────
 function rankedGrid(items) {
   return h('ol', { class: 'lm-rank-grid' }, ...items.slice(0, 10).map((item, i) => h('li', { class: 'lm-rank' },
@@ -270,6 +284,15 @@ async function trending(ctx) {
   ctx.setTitle('Trending');
   const home = await api.catalog.home();
   const rows = new Map(home.rows.map((r) => [r.id, r]));
+  // Until there is enough viewing to rank, the front page's own trending selection is shown.
+  if (rows.get('trending-movies')?.curated) {
+    return h('div', { class: 'lm-page lm-container lm-disc' },
+      pageHead({ eyebrow: 'On Lumina now', title: 'Trending', subtitle: 'Movies and shows worth your evening, picked by the Lumina team.' }),
+      ...[['trending-movies', 'Trending movies'], ['popular-tv', 'Popular TV shows']].filter(([id]) => rows.has(id)).map(([id, title]) => {
+        const headingId = newUid('sec');
+        return h('section', { class: 'lm-disc-section', 'aria-labelledby': headingId }, sectionHead(title, { id: headingId }), rankedGrid(rows.get(id).items));
+      }));
+  }
   const page = h('div', { class: 'lm-page lm-container lm-disc' },
     pageHead({ eyebrow: 'On Lumina now', title: 'Trending', subtitle: 'What Lumina members are actually watching — distinct profiles over the last 14 days.' }));
 
@@ -308,6 +331,7 @@ async function trending(ctx) {
 export default async function render(ctx) {
   switch (ctx.path.replace(/\/+$/, '')) {
     case '/tv': return catalogBrowse(ctx, 'series');
+    case '/recently-added': return recentlyAdded(ctx);
     case '/new': return newReleases(ctx);
     case '/trending': return trending(ctx);
     default: return catalogBrowse(ctx, 'movie');

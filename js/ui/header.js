@@ -13,27 +13,25 @@ import { avatar } from './avatars.js';
 import { bindMenu, menuItem, toastError } from './components.js';
 
 const NAV = [
-  { href: '#/', key: 'nav.home', label: 'Home', match: (p) => p === '/', priority: 1, icon: 'home' },
-  { href: '#/movies', key: 'nav.movies', label: 'Movies', match: (p) => p === '/movies', priority: 1, icon: 'film' },
-  { href: '#/tv', key: 'nav.tv', label: 'TV Shows', match: (p) => p === '/tv', priority: 1, icon: 'tv' },
-  { href: '#/genres', key: 'nav.genres', label: 'Genres', match: (p) => p.startsWith('/genres'), priority: 2, icon: 'grid' },
-  { href: '#/new', key: 'nav.new', label: 'New Releases', match: (p) => p === '/new', priority: 2, icon: 'calendar' },
-  { href: '#/trending', key: 'nav.trending', label: 'Trending', match: (p) => p === '/trending', priority: 3, icon: 'flame' },
-  { href: '#/my-list', key: 'nav.mylist', label: 'My List', match: (p) => p.startsWith('/my-list'), priority: 1, icon: 'list' },
-  { href: '#/velvia', key: 'nav.velvia', label: 'Velvia Suggestions', match: (p) => p.startsWith('/velvia'), priority: 1, icon: 'sparkle', velvia: true },
+  { href: '#/', key: 'nav.home', label: 'Home', match: (p) => p === '/', icon: 'home' },
+  { href: '#/movies', key: 'nav.movies', label: 'Movies', match: (p) => p === '/movies', icon: 'film' },
+  { href: '#/tv', key: 'nav.tv', label: 'TV Shows', match: (p) => p === '/tv', icon: 'tv' },
+  { href: '#/recently-added', key: 'nav.recent', label: 'Recently Added', match: (p) => p === '/recently-added', icon: 'clock' },
+  { href: '#/my-list', key: 'nav.mylist', label: 'My List', match: (p) => p.startsWith('/my-list'), icon: 'list' },
 ];
 
-// The Browse menu shows at every width. Entries that mirror a bar link carry that link's
-// priority and only appear once the bar hides it (css/app.css), so Discover and Creators
-// are always one click away without duplicating what is already in the bar.
+// The bar stays short. Everything else is one step away in the account menu, the mobile
+// drawer and the footer. `server` links only lead somewhere with the Lumina server.
 const MORE = [
   { href: '#/discover', key: 'nav.discover', label: 'Discover', icon: 'compass' },
-  { href: '#/explore', key: 'nav.explore', label: 'Explore TMDB', icon: 'globe' },
-  { href: '#/genres', key: 'nav.genres', label: 'Genres', icon: 'grid', priority: 2 },
-  { href: '#/new', key: 'nav.new', label: 'New Releases', icon: 'calendar', priority: 2 },
-  { href: '#/trending', key: 'nav.trending', label: 'Trending', icon: 'flame', priority: 3 },
+  { href: '#/genres', key: 'nav.genres', label: 'Genres', icon: 'grid' },
+  { href: '#/new', key: 'nav.new', label: 'New Releases', icon: 'calendar' },
+  { href: '#/trending', key: 'nav.trending', label: 'Trending', icon: 'flame' },
+  { href: '#/velvia', key: 'nav.velvia', label: 'Velvia Suggestions', icon: 'sparkle' },
+  { href: '#/explore', key: 'nav.explore', label: 'Explore', icon: 'globe', server: true },
   { href: '#/creators', key: 'nav.creators', label: 'Creators', icon: 'clapper' },
 ];
+const moreLinks = () => MORE.filter((m) => !m.server || session.isServer);
 
 export function mountHeader(root) {
   root.className = 'lm-header';
@@ -43,13 +41,9 @@ export function mountHeader(root) {
 
   const logo = h('a', { class: 'lm-logo', href: '#/', 'aria-label': 'Lumina home' }, logoMark(), h('span', { class: 'lm-logo__word', 'aria-hidden': 'true' }, 'LUMINA'));
 
-  const navLinks = NAV.map((n) => h('li', { 'data-priority': String(n.priority) },
-    h('a', { class: ['lm-nav__link', n.velvia && 'lm-nav__link--velvia'], href: n.href, 'data-nav': n.href }, n.velvia ? icon('sparkle') : null, t(n.key, n.label))));
-  const moreBtn = h('button', { class: 'lm-nav__link', type: 'button' }, t('nav.browse', 'Browse'), icon('chevronDown'));
-  const moreMenu = h('div', { class: 'lm-menu', role: 'menu', style: { left: '0', right: 'auto', top: 'calc(100% + 10px)' } }, ...MORE.map((m) => menuItem(t(m.key, m.label), { icon: m.icon, href: m.href, attrs: m.priority ? { 'data-more-priority': String(m.priority) } : {} })));
-  const more = h('li', { class: 'lm-nav__more lm-popover-anchor' }, moreBtn, moreMenu);
-  bindMenu(moreBtn, moreMenu);
-  const nav = h('nav', { class: 'lm-nav', 'aria-label': 'Primary' }, h('ul', { role: 'list' }, ...navLinks, more));
+  const navLinks = NAV.map((n) => h('li', null,
+    h('a', { class: 'lm-nav__link', href: n.href, 'data-nav': n.href }, t(n.key, n.label))));
+  const nav = h('nav', { class: 'lm-nav', 'aria-label': 'Primary' }, h('ul', { role: 'list' }, ...navLinks));
 
   const tools = h('div', { class: 'lm-header__tools' });
   const menuToggle = h('button', { class: 'lm-icon-btn lm-menu-toggle', type: 'button', 'aria-label': 'Open menu' }, icon('menu'));
@@ -330,19 +324,17 @@ function profileMenu() {
   const p = session.profile;
   const pic = a?.avatar || p?.avatar || 'crimson-sakura';
   const name = a ? a.displayName || a.username : p?.name || 'Guest';
-  const btn = h('button', { class: 'lm-profile-btn', type: 'button', 'aria-label': `Account menu${a ? ` for ${name}, @${a.username}` : ''}` }, avatar(pic), icon('chevronDown'));
+  const btn = h('button', { class: 'lm-profile-btn', type: 'button', 'aria-label': `Profile and account menu${a ? ` for ${name}, @${a.username}` : ''}` }, avatar(pic), icon('chevronDown'));
   const items = [
     h('div', { class: 'lm-menu__who' }, avatar(pic, { size: 44 }),
-      h('div', null, h('strong', null, name), a ? h('span', null, `@${a.username}`) : h('span', null, session.isServer ? '' : 'Preview — on this device'))),
+      h('div', null, h('strong', null, name), a ? h('span', null, `@${a.username}`) : null)),
     h('div', { class: 'lm-menu__sep' }),
   ];
   if (session.isServer) {
     items.push(menuItem(t('nav.switchAccount', 'Switch account'), { icon: 'users', onClick: async () => (await import('./identity.js')).openAccountSwitcher() }));
-  } else {
-    items.push(menuItem('Who’s watching?', { icon: 'users', href: '#/whos-watching' }));
+    items.push(menuItem(t('nav.accountProfiles', 'Account & profiles'), { icon: 'user', href: '#/settings/account' }));
   }
   items.push(
-    menuItem(t('nav.accountProfiles', 'Account & profiles'), { icon: 'user', href: '#/settings/account' }),
     menuItem(t('nav.settings', 'Settings'), { icon: 'settings', href: '#/settings' }),
     menuItem(t('nav.myList', 'My List'), { icon: 'list', href: '#/my-list' }),
     menuItem(t('nav.history', 'Viewing history'), { icon: 'history', href: '#/my-list/history' }),
@@ -351,7 +343,7 @@ function profileMenu() {
   items.push(
     h('div', { class: 'lm-menu__sep' }),
     menuItem(t('nav.stats', 'Viewing statistics'), { icon: 'chart', href: '#/stats' }),
-    menuItem(t('nav.creators', 'Creators'), { icon: 'clapper', href: '#/creators' }),
+    ...moreLinks().map((m) => menuItem(t(m.key, m.label), { icon: m.icon, href: m.href })),
   );
   if (session.isServer && p && session.features?.watchParties) items.push(menuItem(t('nav.joinParty', 'Join a watch party'), { icon: 'message', href: '#/party/join' }));
   if (session.isStaff) items.push(menuItem(t('nav.admin', 'Admin dashboard'), { icon: 'shield', href: 'admin.html' }));
@@ -366,8 +358,6 @@ function profileMenu() {
         }
       },
     }));
-  } else {
-    items.push(h('div', { class: 'lm-menu__sep' }), h('p', { class: 'lm-menu__item lm-xsmall' }, 'Preview mode — your list stays on this device.'));
   }
   const menu = h('div', { class: 'lm-menu lm-menu--account', role: 'menu' }, ...items);
   bindMenu(btn, menu);
@@ -376,7 +366,7 @@ function profileMenu() {
 
 // ── Mobile drawer and bottom navigation ─────────────────
 function openDrawer() {
-  const links = [...NAV, ...MORE.filter((m) => !NAV.some((n) => n.href === m.href)), { href: '#/settings', key: 'nav.settings', label: 'Settings', icon: 'settings' }];
+  const links = [...NAV, ...moreLinks(), { href: '#/settings', key: 'nav.settings', label: 'Settings', icon: 'settings' }];
   const path = location.hash.slice(1).split('?')[0] || '/';
   const dlg = h('dialog', { class: 'lm-drawer', 'aria-label': 'Menu' },
     h('div', { class: 'lm-drawer__head' },
@@ -394,10 +384,10 @@ function openDrawer() {
 function mountBottomNav() {
   const tabs = [
     { tab: '/', href: '#/', icon: 'home', label: t('nav.home', 'Home') },
+    { tab: '/movies', href: '#/movies', icon: 'film', label: t('nav.movies', 'Movies') },
+    { tab: '/tv', href: '#/tv', icon: 'tv', label: t('nav.tv', 'TV Shows') },
     { tab: '/search', href: '#/search', icon: 'search', label: t('nav.search', 'Search') },
-    { tab: '/velvia', href: '#/velvia', icon: 'sparkle', label: 'Velvia' },
     { tab: '/my-list', href: '#/my-list', icon: 'list', label: t('nav.mylist', 'My List') },
-    { tab: '/settings', href: '#/settings', icon: 'settings', label: t('nav.settings', 'Settings') },
   ];
   const nav = h('nav', { class: 'lm-bottom-nav', 'aria-label': 'Quick navigation' }, ...tabs.map((x) => h('a', { href: x.href, 'data-tab': x.tab }, icon(x.icon), h('span', null, x.label))));
   document.body.append(nav);

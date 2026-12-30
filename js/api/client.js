@@ -17,7 +17,7 @@ export class ApiError extends Error {
 
 export class ServerRequiredError extends ApiError {
   constructor(feature = 'This feature') {
-    super(503, 'SERVER_REQUIRED', `${feature} needs the Lumina server. This copy of Lumina is running in Preview mode on static hosting.`);
+    super(503, 'SERVER_REQUIRED', `${feature}: coming soon to Lumina.`);
     this.feature = feature;
   }
 }
@@ -253,6 +253,8 @@ export const api = {};
 /** Detects whether the Lumina server is reachable and installs the matching backend. */
 export async function initApi() {
   let serverUp = false;
+  // GitHub Pages only serves files, so asking it for the API would just log two 404 errors.
+  if (/\.github\.io$/i.test(location.hostname)) return useStaticBackend();
   // The session is requested alongside the health check rather than after it, saving a round
   // trip before the first page renders. On static hosting it simply fails and is ignored.
   const earlySession = get('/api/session').catch(() => null);
@@ -275,8 +277,13 @@ export async function initApi() {
     };
     Object.assign(api, backend);
   } else {
-    const { createStaticBackend } = await import('./static-backend.js');
-    Object.assign(api, await createStaticBackend());
+    return useStaticBackend();
   }
+  return api.mode;
+}
+
+async function useStaticBackend() {
+  const { createStaticBackend } = await import('./static-backend.js');
+  Object.assign(api, await createStaticBackend());
   return api.mode;
 }

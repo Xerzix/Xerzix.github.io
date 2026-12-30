@@ -31,7 +31,7 @@ const CONTENT = [
 
 const FAQ = [
   ['Who reviews my submission?', 'People. Every application and every submission is reviewed by a member of the Lumina team. Automated checks (file type, integrity, and a malware scan where the server has one configured) only help them — they never approve or publish anything.'],
-  ['Who can see my files?', 'Only you and Lumina staff reviewing your submission. Uploaded files are stored privately on the Lumina server, outside the public website, and reviewers open them through short-lived signed links.'],
+  ['Who can see my files?', 'Only you and Lumina staff reviewing your submission. Uploaded files are stored privately, outside the public website, and reviewers open them through short-lived signed links.'],
   ['What if my upload is interrupted?', 'Uploads are sent in parts. If your connection drops, Lumina retries automatically; if you close the page, choose the same file again from the same device and it continues from where it stopped.'],
   ['Can I change a submission after sending it?', 'A sent submission is locked while it is reviewed. If a reviewer needs something, the submission moves to “Information needed”, you can edit details and files again, and you reply in the submission’s timeline.'],
   ['Which subtitle format should I use?', 'WebVTT (.vtt) is preferred; SubRip (.srt) is accepted. Files must be UTF-8 text. Please upload one file per language and name the language in the file name.'],
@@ -62,8 +62,8 @@ function requirementsSection(req) {
   const u = req?.uploads;
   const size = (n, fallback) => (n ? bytes(n) : fallback);
   const limitsNote = u
-    ? 'These limits come from this Lumina server’s configuration.'
-    : 'Default limits shown; the Lumina server you submit to may be configured differently.';
+    ? 'These are the current limits for submissions to Lumina.'
+    : 'Limits may change before submissions open.';
   const spec = (title, rows) => h('div', { class: 'lm-spec lm-panel' },
     h('h3', { class: 'lm-spec__title' }, title),
     h('dl', null, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])));
@@ -172,7 +172,7 @@ async function ctaSection() {
 
   const render = async () => {
     if (!session.isServer) {
-      body.replaceChildren(notice('Applications are handled by the Lumina server. This copy of Lumina is running in Preview mode on static hosting, so you can read about the process here but not apply.', { title: 'Preview mode' }));
+      body.replaceChildren(notice('You can read about the process here. Applications open together with member accounts.', { title: 'Applications aren’t open yet' }));
       return;
     }
     if (!session.isSignedIn) {

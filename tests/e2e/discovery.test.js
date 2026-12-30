@@ -306,7 +306,7 @@ test('Preview mode: statistics switch off for real, and a collection description
   }
 });
 
-test('creators can be followed, Discover is in the header at every desktop width, and search finds countries by name', async () => {
+test('creators can be followed, Discover is in the profile menu, and search finds countries by name', async () => {
   const creator = await app.userClient({ isCreator: true, displayName: 'Mika Studio' });
   app.db.run('UPDATE titles SET creator_account_id = ? WHERE id = ?', creator.accountId, 'garden-hours');
   app.services.catalog.invalidate();
@@ -332,10 +332,12 @@ test('creators can be followed, Discover is in the header at every desktop width
     await page.waitForFunction(() => document.querySelector('[data-row="creator-spotlight"] [data-follow-creator]')?.getAttribute('aria-pressed') === 'false');
     assert.ok(!(await u.get('/api/follows')).body.items.some((f) => f.type === 'creator'));
 
-    // Wide desktop: Discover, Explore TMDB and Creators are in the Browse menu; Trending is not repeated.
+    // The bar holds the five main links; everything else is in the profile menu.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole('button', { name: 'Browse' }).click();
-    assert.deepEqual(await page.locator('.lm-nav__more .lm-menu__item:visible').allInnerTexts(), ['Discover', 'Explore TMDB', 'Creators']);
+    assert.deepEqual(await page.locator('.lm-nav a:visible').allInnerTexts(), ['Home', 'Movies', 'TV Shows', 'Recently Added', 'My List']);
+    await page.getByRole('button', { name: /^Profile and account menu/ }).click();
+    const menu = await page.locator('.lm-menu--account .lm-menu__item:visible').allInnerTexts();
+    for (const label of ['Discover', 'Genres', 'New Releases', 'Trending', 'Velvia Suggestions', 'Explore', 'Creators']) assert.ok(menu.includes(label), label);
     await page.keyboard.press('Escape');
 
     // Search: a country by name, and the Country of origin filter.

@@ -1,0 +1,23 @@
+# Lumina playback service. Set-up steps: docs/VIDEO_HOSTING.md.
+# Everything in this file is public. Keys and access codes are set with `npx wrangler secret put`.
+name = "lumina-playback"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+SITE_URL = "https://xerzix.github.io"
+ALLOWED_ORIGINS = "https://xerzix.github.io"
+# How long a playback address works. The player renews it by itself.
+PLAYBACK_URL_MINUTES = "240"
+# The public name of your video library (Bunny: Stream > your library > API > CDN hostname).
+BUNNY_HOSTNAME = ""
+# CLOUDFLARE_STREAM_HOSTNAME = "customer-….cloudflarestream.com"
+
+# Slows down guessing of access codes.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60

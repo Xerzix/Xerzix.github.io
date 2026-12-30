@@ -20,13 +20,17 @@ after(async () => {
   await app?.close();
 });
 
+// Off-screen cards further along a row load their artwork only when scrolled to, so the
+// originals are checked in their own short row.
 const cardArt = (page, id) => page.locator(`.lm-row [data-title-id="${id}"] .lm-card__art`).first();
+const originalArt = (page, id) => page.locator(`[data-row="originals"] [data-title-id="${id}"] .lm-card__art`).first();
 
 for (const mode of ['server', 'preview']) {
   test(`${mode}: every card shows its own title’s artwork or the Lumina fallback, never a broken image`, async () => {
     const base = mode === 'server' ? app.base : stat.base;
     const page = await newPage(browser, { base });
-    await page.goto(`${base}/`);
+    // On static hosting the originals and open films are in Discover; the front page has its own test.
+    await page.goto(mode === 'server' ? `${base}/` : `${base}/#/discover`);
     await page.waitForSelector('.lm-row [data-title-id] .lm-card__art img, .lm-row [data-title-id] .lm-card__art .lm-artfb');
     await page.evaluate(async () => {
       for (const row of document.querySelectorAll('.lm-row')) row.fill?.();
@@ -35,7 +39,7 @@ for (const mode of ['server', 'preview']) {
     });
     // Lumina Originals: key art made from their own frames, matched by title id.
     for (const id of ['hanami', 'koyo-autumn-pavilion', 'garden-hours']) {
-      const img = cardArt(page, id).locator('img');
+      const img = originalArt(page, id).locator('img');
       await img.evaluate((el) => (el.complete ? null : new Promise((r) => el.addEventListener('load', r, { once: true }))));
       const info = await img.evaluate((el) => ({ src: el.getAttribute('src'), w: el.naturalWidth, srcset: el.getAttribute('srcset') }));
       assert.match(info.src, new RegExp(`assets/art/originals/${id}-poster-720\\.jpg$`), id);

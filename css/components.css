@@ -1348,6 +1348,13 @@
   font-size: var(--lm-fs-sm);
 }
 
+.lm-detail__notice svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--lm-gold);
+}
+
 .lm-hero__notice {
   align-self: center;
   padding: 0.65em 1em;

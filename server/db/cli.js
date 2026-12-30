@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { config, ROOT } from '../config.js';
 import { openDatabase, now } from './index.js';
-import { seedIfEmpty, exportCatalog } from '../seed/seed.js';
+import { seedIfEmpty, exportCatalog, importLibrary, readLibrary } from '../seed/seed.js';
 import { CatalogService } from '../services/catalog.js';
 import { ArtworkService } from '../services/artwork.js';
 import { hashPassword, newId } from '../lib/crypto.js';
@@ -31,7 +31,7 @@ switch (cmd) {
     console.log('Migrations up to date.');
     break;
   case 'seed':
-    console.log(`Seeded ${seedIfEmpty(db)} titles.`);
+    console.log(`Seeded ${seedIfEmpty(db) + importLibrary(db)} titles.`);
     break;
   case 'create-admin': {
     const email = args[0];
@@ -61,6 +61,9 @@ switch (cmd) {
     seedIfEmpty(db);
     const out = args[0] || join(ROOT, 'data', 'catalog.json');
     const snapshot = exportCatalog(db, new CatalogService(db));
+    // Static hosting reads the library itself; only its titles that gained a video belong here.
+    const library = new Set((readLibrary()?.titles || []).map((t) => t.id));
+    snapshot.titles = snapshot.titles.filter((t) => t.playable || !library.has(t.id));
     writeFileSync(out, JSON.stringify(snapshot, null, 1) + '\n');
     console.log(`Wrote ${snapshot.titles.length} titles to ${out}`);
     break;

@@ -258,7 +258,7 @@ export async function openAccountSwitcher() {
   };
   render();
   const content = [
-    data.preview ? notice('Switching accounts needs the Lumina server. This copy of Lumina is running in Preview mode on static hosting.', { type: 'warn' }) : null,
+    data.preview ? notice('Member accounts aren’t open yet.', { type: 'warn' }) : null,
     data.identities.length ? null : h('p', { class: 'lm-muted' }, 'No identities on this device yet.'),
     list,
     h('p', { class: 'lm-hint' }, `This device can show up to ${data.max} identities. Each is a separate account with its own password.`),

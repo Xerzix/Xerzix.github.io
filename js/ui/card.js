@@ -6,7 +6,7 @@ import { titleFacts, timeLeft, languageName } from '../core/format.js';
 import { ratingLabel } from '../core/ratings.js';
 import { navigate } from '../core/router.js';
 import { icon } from './icons.js';
-import { button, openModal, toast, toastError, stars } from './components.js';
+import { button, linkButton, openModal, toast, toastError, stars } from './components.js';
 import { artImg } from './artwork.js';
 
 export function qualityBadge(t) {
@@ -91,10 +91,16 @@ bus.on('library:changed', () => {
 
 // Card art is at most ~212px (poster) or ~360px (landscape) wide (css/tokens.css), and grid
 // cards stretch a little; uploaded artwork offers smaller copies through srcset.
-const CARD_SIZES = { poster: '(max-width: 640px) 34vw, 260px', landscape: '(max-width: 640px) 80vw, 420px' };
+const CARD_SIZES = { poster: '(max-width: 640px) 40vw, 260px', landscape: '(max-width: 640px) 80vw, 420px' };
 
 /** True when Lumina can actually stream the title (catalog-only titles never can). */
 export const canStream = (t) => t?.playable !== false && t?.availability !== 'catalog';
+
+/**
+ * Why a title cannot be played: 'catalog' titles are listed for reference and never will be;
+ * the others are waiting for their video.
+ */
+export const notStreamingLabel = (t) => (t?.availability === 'catalog' ? 'Not available to stream on Lumina' : 'Coming soon');
 
 /**
  * A title card.
@@ -106,12 +112,14 @@ export function titleCard(t, o = {}) {
   const landscape = variant === 'landscape';
   const facts = titleFacts(t);
   const kind = t.type === 'series' ? 'series' : 'film';
-  const episodeLabel = o.episode ? `S${o.episode.seasonNumber}:E${o.episode.number} “${o.episode.name}”` : '';
+  // An episode without a title of its own is just "S2:E3".
+  const episodeName = o.episode && o.episode.name && o.episode.name !== `Episode ${o.episode.number}` ? ` “${o.episode.name}”` : '';
+  const episodeLabel = o.episode ? `S${o.episode.seasonNumber}:E${o.episode.number}${episodeName}` : '';
   const streamable = canStream(t);
   const href = landscape && streamable ? playHref(t, o.episode?.id) : `#/title/${encodeURIComponent(t.id)}`;
   const ariaLabel = landscape && streamable
     ? `${o.upNext ? 'Play next' : 'Resume'} ${t.title}${episodeLabel ? `, ${episodeLabel}` : ''}${o.durationS ? `, ${timeLeft(o.positionS, o.durationS)}` : ''}`
-    : `${t.title}, ${[facts[0], kind, t.ageRating, t.quality, streamable ? null : 'not available to stream'].filter(Boolean).join(', ')}`;
+    : `${t.title}, ${[facts[0], kind, t.ageRating, t.quality, streamable ? null : notStreamingLabel(t).toLowerCase()].filter(Boolean).join(', ')}`;
   const tint = t.palette?.[0];
   const progress = o.progress ?? (library.progressFor(t.id)?.durationS ? library.progressFor(t.id).positionS / library.progressFor(t.id).durationS : null);
 
@@ -119,7 +127,7 @@ export function titleCard(t, o = {}) {
     landscape
       ? artImg({ src: o.episode?.still || t.backdrop, srcset: o.episode?.still ? null : t.backdropSrcset, sizes: CARD_SIZES.landscape, title: t.title, kind: o.episode?.still ? 'still' : 'backdrop' })
       : artImg({ src: t.poster, srcset: t.posterSrcset, sizes: CARD_SIZES.poster, title: t.title, kind: 'poster' }),
-    h('div', { class: 'lm-card__badges' }, qualityBadge(t), streamable ? null : h('span', { class: 'lm-badge', title: 'Listed for reference: not available to stream on Lumina' }, 'Info only')),
+    h('div', { class: 'lm-card__badges' }, qualityBadge(t), t.availability !== 'catalog' ? null : h('span', { class: 'lm-badge', title: 'Listed for reference: not available to stream on Lumina' }, 'Info only')),
     landscape && streamable ? h('div', { class: 'lm-card__play-hint', 'aria-hidden': 'true' }, h('span', null, icon('play'))) : null,
     progress && progress > 0.01 && progress < 0.99 ? h('div', { class: 'lm-card__progress' }, h('div', { class: 'lm-progress', role: 'progressbar', 'aria-label': 'Watched', 'aria-valuenow': String(Math.round(progress * 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { style: { width: `${Math.round(progress * 100)}%` } }))) : null);
 
@@ -127,12 +135,12 @@ export function titleCard(t, o = {}) {
     h('div', { class: 'lm-card__overlay-title' }, t.title),
     landscape && episodeLabel ? h('div', { class: 'lm-card__episode' }, episodeLabel) : null,
     titleMeta(t),
-    h('div', { class: 'lm-card__genres' }, (t.genres || []).slice(0, 3).join(' · ')),
+    t.synopsis ? h('p', { class: 'lm-card__synopsis' }, t.synopsis) : h('div', { class: 'lm-card__genres' }, (t.genres || []).slice(0, 3).join(' · ')),
     o.reason ? h('div', { class: 'lm-card__genres' }, o.reason) : null,
     h('div', { class: 'lm-card__actions' },
       streamable ? button('', { variant: 'light', size: 'sm', icon: 'play', ariaLabel: `Play ${t.title}`, attrs: { title: 'Play' }, onClick: (e) => { e.preventDefault(); navigate(playHref(t, o.episode?.id).slice(1)); } }) : null,
-      listButton(t),
-      button('', { variant: 'glass', size: 'sm', icon: 'chevronDown', ariaLabel: `More about ${t.title}`, attrs: { title: 'More information' }, onClick: (e) => { e.preventDefault(); navigate(`/title/${encodeURIComponent(t.id)}`); } })));
+      linkButton('View Details', `#/title/${encodeURIComponent(t.id)}`, { variant: streamable ? 'glass' : 'light', size: 'sm', className: 'lm-card__details', attrs: { 'aria-label': `View details: ${t.title}` } }),
+      listButton(t)));
 
   const card = h('article', { class: 'lm-card', 'data-variant': variant, 'data-title-id': t.id, style: tint ? { '--card-tint': tint } : undefined },
     h('a', { class: 'lm-card__link', href, 'aria-label': ariaLabel }, art),
@@ -142,7 +150,7 @@ export function titleCard(t, o = {}) {
       h('span', { class: 'lm-card__title' }, t.title),
       landscape
         ? h('span', { class: 'lm-card__sub' }, [episodeLabel || (o.upNext ? 'Up next' : ''), o.durationS ? timeLeft(o.positionS, o.durationS) : ''].filter(Boolean).join(' · '))
-        : h('span', { class: 'lm-card__sub' }, facts.join(' · '), h('span', { class: 'lm-badge lm-badge--solid' }, t.ageRating))));
+        : h('span', { class: 'lm-card__sub' }, [t.year, t.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · '), h('span', { class: 'lm-badge lm-badge--solid' }, t.ageRating))));
   return card;
 }
 
@@ -164,7 +172,7 @@ export function quickView(t, o = {}) {
     h('div', { class: 'lm-cluster' },
       canStream(t)
         ? button(o.progress ? 'Resume' : 'Play', { variant: 'primary', icon: 'play', onClick: () => { modal.close(); navigate(playHref(t, o.episode?.id).slice(1)); } })
-        : h('span', { class: 'lm-badge' }, 'Not available to stream on Lumina'),
+        : h('span', { class: 'lm-badge' }, notStreamingLabel(t)),
       listButton(t, { size: undefined, variant: undefined, label: true }),
       button('Details', { variant: 'ghost', icon: 'info', onClick: () => { modal.close(); navigate(`/title/${encodeURIComponent(t.id)}`); } })));
   modal = openModal({ title: t.title, content, sheet: true });

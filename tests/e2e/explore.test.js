@@ -221,11 +221,11 @@ test('Without a TMDB key, Explore says what to configure', async () => {
   await page.context().close();
 });
 
-test('Preview mode (static hosting) explains that Explore needs the server; the nav links to it', async () => {
+test('static hosting does not link to Explore, and its address says it is coming soon', async () => {
   const page = await newPage(browser, { base: stat.base });
   await page.goto(`${stat.base}/#/explore`);
-  await page.waitForSelector('text=The TMDB catalogue needs the Lumina server');
-  assert.equal(await page.locator('.lm-footer a[href="#/explore"]').count(), 1);
+  await page.waitForSelector('.lm-server-required h1:has-text("Explore")');
+  assert.equal(await page.locator('a[href="#/explore"]').count(), 0);
   await page.context().close();
 });
 

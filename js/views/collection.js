@@ -300,7 +300,7 @@ async function ownerView(ctx) {
 
   function paintShare() {
     if (!session.isServer) {
-      shareSlot.replaceChildren(h('p', { class: 'lm-hint lm-coll__share-note' }, icon('lock', { size: 14 }), ' Private to this device. Sharing collections by link needs the Lumina server.'));
+      shareSlot.replaceChildren(h('p', { class: 'lm-hint lm-coll__share-note' }, icon('lock', { size: 14 }), ' Private to this device.'));
       return;
     }
     if (session.features?.sharedCollections === false) {

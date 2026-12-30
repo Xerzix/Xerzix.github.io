@@ -2,6 +2,7 @@
 // follow the viewer to every device (in Preview mode they are kept on this device through
 // the static backend's local "Guest" profile). Appearance edits preview live and are only
 // kept when saved; leaving with unsaved changes reverts them.
+import { FRONT_PAGE_ROWS } from '../core/front-page.js';
 import { h, newUid, announce } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { bus } from '../core/bus.js';
@@ -34,16 +35,10 @@ const SECTIONS = [
   { id: 'parental', label: 'Parental controls', icon: 'shield', server: true, intro: 'Maturity ratings, kids profiles and PINs.', render: parentalSection },
   { id: 'privacy', label: 'Privacy & data', icon: 'eye', intro: 'What Lumina uses to personalise your garden, and what it keeps.', render: privacySection },
   { id: 'accessibility', label: 'Accessibility', icon: 'sliders', intro: 'Motion, captions and comfortable reading.', render: accessibilitySection },
-  { id: 'about', label: 'About', icon: 'info', intro: 'Version, mode and the opening sequence.', render: aboutSection },
+  { id: 'about', label: 'About & Credits', icon: 'info', intro: 'Version, the opening sequence and credits.', render: aboutSection },
 ];
 
-export const HOME_ROWS = [
-  ['continue', 'Continue Watching'], ['recommended', 'Recommended for You'], ['because', 'Because You Watched…'], ['selects', 'Lumina Selects'],
-  ['trending-movies', 'Trending Movies'], ['trending-tv', 'Trending TV Shows'], ['recent', 'Recently Added'], ['new-releases', 'New Releases'],
-  ['discussed', 'Critically Discussed'], ['top-rated', 'Highest Rated by Members'], ['hidden-gems', 'Hidden Gems'], ['originals', 'Lumina Originals'],
-  ['japanese', 'Japanese Cinema'], ['international', 'International Cinema'], ['award-winning', 'Award-Winning Movies'], ['documentaries', 'Popular Documentaries'],
-  ['watchlist', 'Your Watchlist'], ['series', 'Series to Settle Into'],
-].map(([id, label]) => ({ id, label }));
+export const HOME_ROWS = FRONT_PAGE_ROWS.map(({ id, title }) => ({ id, label: title }));
 
 const PREF_DEFAULTS = {
   subtitles: { size: 'medium', color: '#F8F5F2', background: 'shadow', position: 'bottom' },
@@ -238,7 +233,7 @@ export default async function render(ctx) {
   const nav = h('nav', { class: 'lm-settings__nav', 'aria-label': 'Settings sections' },
     h('ul', { role: 'list' }, ...SECTIONS.map((s) => {
       const a = h('a', { href: `#/settings/${s.id}`, 'aria-current': s.id === id ? 'page' : undefined }, icon(s.icon), h('span', null, s.label),
-        s.server && !session.isServer ? h('span', { class: 'lm-settings__server-tag' }, 'Server') : null);
+        s.server && !session.isServer ? h('span', { class: 'lm-settings__server-tag' }, 'Soon') : null);
       a.addEventListener('click', (e) => {
         if (!guard.dirty()) return;
         e.preventDefault();
@@ -257,7 +252,7 @@ export default async function render(ctx) {
 
   const who = session.profile;
   const context = !session.isServer
-    ? 'Preview mode — your settings are saved on this device.'
+    ? 'Your settings are saved on this device.'
     : who
       ? `Saved to the ${who.name} profile, so they follow ${who.name} to every device.`
       : 'You’re not signed in — appearance and accessibility choices apply to this device only.';
@@ -794,8 +789,8 @@ function parentalSection() {
 // authenticated session on the server; nothing here only relabels the interface.
 async function accountSection() {
   if (!session.isServer) {
-    return [group('Separate accounts need the Lumina server', 'This copy of Lumina is running in Preview mode on static hosting: there are no accounts, and your list, progress and appearance stay in this browser.',
-      h('div', { class: 'lm-cluster' }, linkButton('Who’s watching?', '#/whos-watching', { variant: 'primary', icon: 'users' })))];
+    return [group('Member accounts aren’t open yet', 'Your list, progress and appearance are saved in this browser in the meantime.',
+      h('div', { class: 'lm-cluster' }, linkButton('Go to My List', '#/my-list', { variant: 'primary', icon: 'list' })))];
   }
   if (!session.account) {
     return [group('Not signed in', 'Choose an identity on “Who’s watching?”, or add one by creating an account or signing in.',
@@ -965,7 +960,7 @@ function privacySection(sctx) {
       for (const key of store.keys()) store.remove(key);
       location.reload();
     });
-    parts.push(group('This device', 'In Preview mode everything is stored in this browser only — nothing is sent to a server.',
+    parts.push(group('This device', 'Your list, progress and settings are stored in this browser only.',
       settingRow('Clear data stored on this device', 'Your list, progress, history and preferences. The page reloads afterwards.', wipe)));
   }
   return parts;
@@ -1019,16 +1014,17 @@ function aboutSection() {
         logoMark('lm-about__mark'),
         h('div', { style: { flex: '1 1 240px' } },
           h('h3', null, 'LUMINA'),
-          h('p', null, `Version ${VERSION} · ${session.isServer ? 'Connected to the Lumina server' : 'Preview mode on static hosting — the open catalog, with your list and preferences kept on this device'}`)),
+          h('p', null, `Version ${VERSION}${session.isServer ? '' : ' · Your list and preferences are kept on this device'}`)),
         replay)),
+    group('Credits', null,
+      h('p', { class: 'lm-muted lm-small' }, 'Movie and TV posters, backdrops and title information are provided by ', h('a', { class: 'lm-link', href: 'https://www.themoviedb.org/', target: '_blank', rel: 'noopener noreferrer' }, 'The Movie Database (TMDB)'), '. This product uses the TMDB API but is not endorsed or certified by TMDB. Posters and stills belong to their respective rights holders.'),
+      h('p', { class: 'lm-muted lm-small', style: { marginTop: 'var(--lm-space-3)' } }, 'Open films courtesy of the Blender Foundation under Creative Commons licences — each title lists its attribution. Lumina Originals’ key art comes from the films themselves.')),
     group('Good to know', null,
       h('ul', { class: 'lm-link-list', role: 'list' },
         h('li', null, h('a', { href: '#/legal/terms' }, 'Terms of Service')),
         h('li', null, h('a', { href: '#/legal/privacy' }, 'Privacy Policy')),
         h('li', null, h('a', { href: '#/legal/cookies' }, 'Cookie Policy')),
         h('li', null, h('a', { href: '#/legal/accessibility' }, 'Accessibility statement')),
-        h('li', null, h('a', { href: '#/legal/contact' }, 'Contact & support'))),
-      h('p', { class: 'lm-muted lm-small', style: { marginTop: 'var(--lm-space-4)' } }, 'Open films courtesy of the Blender Foundation under Creative Commons licences — each title lists its attribution.'),
-      h('p', { class: 'lm-muted lm-small' }, 'Artwork marked “TMDB” on a title page is provided by The Movie Database. This product uses the TMDB API but is not endorsed or certified by TMDB. Lumina Originals’ key art comes from the films themselves.')),
+        h('li', null, h('a', { href: '#/legal/contact' }, 'Contact & support')))),
   ];
 }

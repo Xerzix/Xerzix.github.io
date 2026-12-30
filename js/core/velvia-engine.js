@@ -1842,7 +1842,7 @@ function discussTopic(a, t, topic) {
   const genres = t.genres || [];
   switch (topic) {
     case 'availability':
-      return `Yes — ${name} is in the Lumina catalog${t.playable === false ? ', though it has no playable media yet' : ''}.`;
+      return `Yes — ${name} is in the Lumina catalog${t.playable === false ? ', though it isn’t ready to watch yet' : ''}.`;
     case 'story':
       return t.synopsis ? `From its catalog synopsis: ${t.synopsis}` : `The catalog doesn’t include a synopsis for ${name} yet.`;
     case 'genres':

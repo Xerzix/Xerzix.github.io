@@ -7,6 +7,7 @@ import { toastError } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { LuminaPlayer } from '../player/player.js';
 import { parseTimeParam, episodeLabel } from '../player/helpers.js';
+import { askForAccessCode, needsAccessCode } from '../player/access-code.js';
 
 export default async function render(ctx) {
   const titleId = ctx.params.id;
@@ -33,13 +34,25 @@ export default async function render(ctx) {
       ctx.setTitle(trailer ? `${pb.title.title} (Trailer)` : label);
     },
     onRetryLoad: () => load(),
+    onRefresh: () => fetchPlayback(),
   });
   root.append(player.el);
   ctx.onDestroy(() => player.destroy());
 
+  /** The playback answer, asking for an access code when the site's playback service wants one. */
+  async function fetchPlayback(id = episodeId) {
+    for (;;) {
+      try {
+        return await api.catalog.playback(titleId, { episodeId: id, role: trailer ? 'trailer' : undefined });
+      } catch (err) {
+        if (!needsAccessCode(err) || ctx.signal.aborted || !(await askForAccessCode(err))) throw err;
+      }
+    }
+  }
+
   async function load() {
     try {
-      const playback = await api.catalog.playback(titleId, { episodeId, role: trailer ? 'trailer' : undefined });
+      const playback = await fetchPlayback();
       if (ctx.signal.aborted) return;
       episodeId = playback.episode?.id || episodeId;
       await player.load(playback, { startAt, trailer });
@@ -58,7 +71,7 @@ export default async function render(ctx) {
   /** Next episode / episodes drawer: swap media in place (keeps fullscreen), update the URL. */
   async function switchEpisode(ep, reason) {
     try {
-      const playback = await api.catalog.playback(titleId, { episodeId: ep.id });
+      const playback = await fetchPlayback(ep.id);
       if (ctx.signal.aborted) return;
       episodeId = playback.episode?.id || ep.id;
       const hash = `#/watch/${encodeURIComponent(titleId)}?episode=${encodeURIComponent(episodeId)}`;

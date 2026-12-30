@@ -1,8 +1,9 @@
 // Static guards for the XSS and CSP rules in docs/ARCHITECTURE.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { scan } from '../../scripts/secret-scan.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 function files(dir, ext) {
@@ -47,4 +48,19 @@ test('no third-party API keys or tokens committed to client code', () => {
     const src = readFileSync(join(ROOT, f), 'utf8');
     assert.ok(!/eyJhbGciOi|apikey=|sk-ant-|Bearer [A-Za-z0-9._-]{20,}/.test(src), f);
   }
+});
+
+test('no tracked file holds a credential', { skip: !existsSync(join(ROOT, '.git')) }, () => {
+  assert.deepEqual(scan(), []);
+});
+
+test('files the browser downloads never mention a signing key or an access code setting', () => {
+  for (const f of [...files('js', '.js'), 'data/library.json', 'data/playback.json', 'index.html']) {
+    assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /TOKEN_KEY|STREAM_JWK|VIEWER_CODES|SESSION_SECRET/, f);
+  }
+});
+
+test('index.html sets a content security policy for static hosting', () => {
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(readFileSync(join(ROOT, 'index.html'), 'utf8'))?.[1] || '';
+  for (const rule of ["script-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-src 'none'"]) assert.ok(csp.includes(rule), rule);
 });

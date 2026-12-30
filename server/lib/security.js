@@ -3,7 +3,8 @@ import { config } from '../config.js';
 import { HttpError, tooMany } from './errors.js';
 
 export function buildCsp() {
-  const media = config.media.extraOrigins.join(' ');
+  const hosts = Object.values(config.media.hosts).map((x) => x?.hostname).filter(Boolean).map((name) => `https://${name}`);
+  const media = [...config.media.extraOrigins, ...hosts].join(' ');
   // Posters and backdrops in the live TMDB catalogue load straight from TMDB's public image CDN
   // (no credential involved). Only images: scripts and API calls stay same-origin.
   let tmdbImages = '';

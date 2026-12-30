@@ -178,13 +178,15 @@ test('phone layout: five slots fit without horizontal scrolling', async () => {
   await page.context().close();
 });
 
-test('Preview mode explains that separate accounts need the server and lets visitors continue', async () => {
+test('static hosting skips “Who’s watching?”; its address still explains itself and leads on', async () => {
   const page = await newPage(browser, { base: stat.base, skipWho: false });
   await page.goto(`${stat.base}/`);
+  await page.waitForSelector('.lm-hero__title');
+  await page.goto(`${stat.base}/#/whos-watching`);
   await page.waitForSelector('.lm-who__grid');
   assert.equal(await page.locator('.lm-who__slot').count(), 5);
   assert.equal(await page.locator('.lm-who__slot:not([disabled])').count(), 0);
-  assert.match(await page.locator('.lm-who__status').textContent(), /Preview mode/);
+  assert.match(await page.locator('.lm-who__status').textContent(), /Member accounts aren’t open yet/);
   await page.click('.lm-who__guest');
   await page.waitForSelector('.lm-hero');
   assert.deepEqual(page.errors, []);

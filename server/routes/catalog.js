@@ -1,12 +1,15 @@
 // Public catalog: home rows, browse, title details, search, suggestions and playback info.
-import { composeHome } from '../../js/core/home-rows.js';
+import { composeFrontPage } from '../../js/core/front-page.js';
+import { readLibrary } from '../seed/seed.js';
 import { parseSearchParams } from '../../js/core/search.js';
 import { unauthorized } from '../lib/errors.js';
 import { rateLimit } from '../lib/security.js';
+import { withHostedSource } from '../services/catalog.js';
 import { communityActivity, platformActivity } from '../services/library.js';
 
 export default function register(app, { db, services, config }) {
   const { catalog, library } = services;
+  const frontPage = config.seedLibrary ? readLibrary() : null;
 
   let activityCache = { at: 0, activity: {}, community: {} };
   const activity = () => {
@@ -18,7 +21,7 @@ export default function register(app, { db, services, config }) {
     const titles = catalog.published(ctx.profile);
     const signals = ctx.profile ? library.homeSignals(ctx.profile) : {};
     const { activity: act, community } = activity();
-    const home = composeHome(titles, { ...signals, activity: act, community, collections: catalog.editorialCollections() });
+    const home = composeFrontPage(titles, { ...signals, activity: act, community, collections: catalog.editorialCollections() }, frontPage);
     return { featured: home.featured, rows: home.rows };
   });
 
@@ -39,7 +42,7 @@ export default function register(app, { db, services, config }) {
 
   // Playback descriptor. Anonymous playback is allowed unless REQUIRE_SIGNIN_TO_PLAY=true;
   // progress is only saved for signed-in profiles.
-  app.get('/api/playback/:titleId', (ctx) => {
+  app.get('/api/playback/:titleId', async (ctx) => {
     if (config.features.requireSigninToPlay && !ctx.account) throw unauthorized('Sign in to watch.');
     const episodeId = ctx.query.episodeId || null;
     const role = ctx.query.role === 'trailer' ? 'trailer' : 'main';
@@ -49,6 +52,6 @@ export default function register(app, { db, services, config }) {
       const epResume = info.episode ? library.resumeInfo(ctx.profile.id, ctx.params.titleId, info.episode.id) : resume;
       info.resumeAt = epResume.positionS || 0;
     }
-    return info;
+    return withHostedSource(info);
   });
 }

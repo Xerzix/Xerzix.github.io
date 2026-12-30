@@ -6,7 +6,10 @@ import { notFound, HttpError } from '../lib/errors.js';
 import { buildIndex, search as runSearch, suggest as runSuggest } from '../../js/core/search.js';
 import { similarTitles } from '../../js/core/similarity.js';
 import { allowedFor } from '../../js/core/ratings.js';
+import { config } from '../config.js';
+import { isHostedSource } from '../../js/core/video-source.js';
 import { signedUrl } from './storage.js';
+import { VideoHostError, signHostedSource } from './media/video-hosts.js';
 import { canPlay } from './entitlements.js';
 import { artSrcset, artUploadId } from './media/artwork.js';
 
@@ -51,6 +54,22 @@ export function resolveSource(source) {
   if (!source) return null;
   if (source.startsWith('storage:')) return signedUrl(source.slice('storage:'.length));
   return source;
+}
+
+/**
+ * Finishes a playback answer whose video is at an external host: signs the address with the
+ * server's key. Private storage addresses expire too, so both tell the player when.
+ */
+export async function withHostedSource(info) {
+  const { media } = info;
+  if (!isHostedSource(media.src)) return info;
+  try {
+    const { src, kind, expiresAt } = await signHostedSource(media.src, config.media.hosts);
+    return { ...info, media: { ...media, src, kind, expiresAt } };
+  } catch (err) {
+    if (err instanceof VideoHostError) throw new HttpError(503, err.code, 'This video is not ready to play yet.');
+    throw err;
+  }
 }
 
 function intersectSorted(lists) {
@@ -310,7 +329,7 @@ export class CatalogService {
       if (!episode) {
         // Resume the most recently watched episode, else start at the first.
         const last = progress?.lastEpisodeId && all.find((e) => e.id === progress.lastEpisodeId);
-        episode = last || all[0];
+        episode = last || all.find((e) => e.hasMedia) || all[0];
       }
       mediaRow = this.db.get(`SELECT * FROM media WHERE episode_id = ? AND role = 'main' AND status = 'ready' LIMIT 1`, episode.id);
     } else {
@@ -327,6 +346,7 @@ export class CatalogService {
         id: media.id,
         kind: media.kind,
         src,
+        ...(media.source.startsWith('storage:') ? { expiresAt: Math.floor(Date.now() / 1000) + config.media.signedUrlMinutes * 60 } : {}),
         variants: media.variants.map((v) => ({ ...v, src: resolveSource(v.src) })),
         fallbacks: media.fallbacks.map((f) => ({ ...f, src: resolveSource(f.src) })),
         resolutions: media.resolutions,

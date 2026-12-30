@@ -1,5 +1,7 @@
 # Streaming architecture and what production 4K needs
 
+To put your own films online with an external host, start with `docs/VIDEO_HOSTING.md`. This page covers Lumina's own pipeline and what 4K takes.
+
 ## What is implemented in this repository
 
 | Stage | Implementation | Where |

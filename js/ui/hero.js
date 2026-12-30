@@ -5,7 +5,7 @@ import { session, library } from '../core/session.js';
 import { api } from '../api/client.js';
 import { icon } from './icons.js';
 import { button, linkButton } from './components.js';
-import { titleMeta, listButton, playHref, canStream } from './card.js';
+import { titleMeta, listButton, playHref, canStream, notStreamingLabel } from './card.js';
 import { artImg } from './artwork.js';
 
 const ROTATE_MS = 9000;
@@ -60,8 +60,10 @@ export function hero(input, { autoRotate = true, previews = true } = {}) {
   function renderContent(t) {
     const progress = library.progressFor(t.id);
     const resuming = progress && !progress.completed && progress.positionS > 15;
+    const details = (label, variant) => linkButton(label, `#/title/${encodeURIComponent(t.id)}`, { variant, size: 'lg', icon: 'info' });
+    const listed = t.availability === 'catalog';
     const inner = h('div', { class: 'lm-hero__inner', 'aria-live': 'polite' },
-      h('div', { class: 'lm-eyebrow lm-hero__eyebrow' }, (t.tags || []).includes('lumina-original') ? 'A Lumina Original' : t.type === 'series' ? 'Series' : 'Featured film'),
+      h('div', { class: 'lm-eyebrow lm-hero__eyebrow' }, (t.tags || []).includes('lumina-original') ? 'A Lumina Original' : t.type === 'series' ? 'Featured series' : 'Featured film'),
       h('h2', { class: 'lm-hero__title' }, t.title, t.originalTitle && t.originalTitle !== t.title ? h('span', { class: 'lm-hero__original', lang: 'ja' }, t.originalTitle) : null),
       titleMeta(t, { extended: true }),
       h('div', { class: 'lm-meta' }, (t.genres || []).map((g) => h('span', { class: 'lm-tag' }, g))),
@@ -69,9 +71,9 @@ export function hero(input, { autoRotate = true, previews = true } = {}) {
       h('div', { class: 'lm-hero__actions' },
         canStream(t)
           ? linkButton(resuming ? 'Resume' : 'Play', playHref(t), { variant: 'primary', size: 'lg', icon: 'play' })
-          : h('span', { class: 'lm-badge lm-hero__notice' }, 'Not available to stream on Lumina'),
+          : listed ? h('span', { class: 'lm-badge lm-hero__notice' }, notStreamingLabel(t)) : details('View Details', 'primary'),
         listButton(t, { size: 'lg', variant: 'glass', label: true }),
-        linkButton('More Information', `#/title/${encodeURIComponent(t.id)}`, { variant: 'glass', size: 'lg', icon: 'info' })));
+        canStream(t) || listed ? details('More Information', 'glass') : null));
     content.replaceChildren(inner);
   }
 

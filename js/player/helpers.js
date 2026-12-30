@@ -332,6 +332,13 @@ export function describeError(kind) {
       return { title: 'Not included in your plan', message: 'This title is not included in your current plan.', retry: false };
     case 'MEDIA_UNAVAILABLE':
       return { title: 'Not available to stream yet', message: 'No playable video is available for this title yet.', retry: false };
+    case 'PLAYBACK_NOT_CONFIGURED':
+      return { title: 'Not ready to play yet', message: 'This title is still being set up. Please come back a little later.', retry: false };
+    case 'ACCESS_CODE_REQUIRED':
+    case 'ACCESS_CODE_INVALID':
+      return { title: 'Access code needed', message: 'Enter your access code to watch this title.', retry: true };
+    case 'RATE_LIMITED':
+      return { title: 'Too many attempts', message: 'Wait a minute, then try again.', retry: true };
     case 'PROFILE_RESTRICTED':
       return { title: 'Restricted on this profile', message: 'This title is outside the maturity setting for this profile.', retry: false };
     case 'NOT_FOUND':

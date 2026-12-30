@@ -4,10 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080808">
-  <meta name="description" content="Lumina — a streaming garden for film and television, with Velvia Suggestions.">
+  <meta name="description" content="Lumina — a premium home for film and television.">
   <meta name="color-scheme" content="dark">
+  <!-- Static hosting cannot send security headers, so the essentials are set here. The Lumina
+       server adds its own, stricter policy (server/lib/security.js). -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src 'self' https:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Lumina</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://image.tmdb.org">
   <link rel="preload" href="assets/fonts/cormorant-garamond-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/tokens.css">
@@ -51,6 +56,16 @@
   <link rel="modulepreload" href="js/core/ratings.js">
   <link rel="modulepreload" href="js/ui/artwork.js">
   <link rel="modulepreload" href="js/ui/carousel.js">
+  <link rel="modulepreload" href="js/api/static-backend.js">
+  <link rel="modulepreload" href="js/api/hosted-playback.js">
+  <link rel="modulepreload" href="js/core/video-source.js">
+  <link rel="modulepreload" href="js/core/search.js">
+  <link rel="modulepreload" href="js/core/text.js">
+  <link rel="modulepreload" href="js/core/similarity.js">
+  <link rel="modulepreload" href="js/core/home-rows.js">
+  <link rel="modulepreload" href="js/core/front-page.js">
+  <link rel="modulepreload" href="js/core/library.js">
+  <link rel="modulepreload" href="js/core/library-stream.js">
   <!-- modulepreload:end -->
 </head>
 <body data-layout="app">

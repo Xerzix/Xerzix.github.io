@@ -68,7 +68,9 @@ export function shortResolution(height) {
 
 export function date(iso, opts = { year: 'numeric', month: 'short', day: 'numeric' }) {
   if (!iso) return '';
-  const d = new Date(iso);
+  // A plain calendar date ("2023-07-21") is read at local noon: parsed as UTC midnight it would
+  // show as the day before anywhere west of Greenwich.
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, opts);
 }
 

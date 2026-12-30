@@ -18,6 +18,40 @@
   }
 }
 
+/* ─── Title page: seasons whose episodes have no video yet ─── */
+.lm-seasons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--lm-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lm-season {
+  display: flex;
+  align-items: center;
+  gap: var(--lm-space-4);
+  padding: var(--lm-space-3) var(--lm-space-4);
+  border: var(--lm-border);
+  border-radius: var(--lm-radius-lg);
+  background: color-mix(in srgb, var(--lm-surface) 80%, transparent);
+}
+
+.lm-season__n {
+  min-width: 1.2em;
+  font-family: var(--lm-font-display);
+  font-size: var(--lm-fs-2xl);
+  line-height: 1;
+  text-align: center;
+  color: var(--lm-gold);
+}
+
+.lm-season__name {
+  font-size: var(--lm-fs-sm);
+  font-weight: var(--lm-weight-semibold);
+}
+
 /* ─── Explore (live TMDB catalogue) ─── */
 .lm-tmdb-search {
   margin-bottom: var(--lm-space-5);

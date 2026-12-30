@@ -9,3 +9,6 @@ var/
 *.db-shm
 test-results/
 .DS_Store
+# Cloudflare Worker: local secrets and build output
+.dev.vars
+.wrangler/

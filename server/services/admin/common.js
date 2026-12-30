@@ -1,5 +1,6 @@
 // Shared helpers for the administration services: paging, slugs, reference validators
 // and small row mappers. Nothing here touches the request; routes pass plain values in.
+import { isHostedSource } from '../../../js/core/video-source.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../lib/errors.js';
 
@@ -96,6 +97,7 @@ export function mediaRefProblem(s) {
     if (!allowedMediaOrigins().includes(u.origin)) return `${u.origin} is not in MEDIA_ORIGINS, so browsers would block it. Add the origin to MEDIA_ORIGINS first.`;
     return null;
   }
+  if (/^(bunny|cloudflare):/i.test(s)) return isHostedSource(s) ? null : 'That is not a video id. Copy it from your video host, for example bunny:1a2b3c4d-….';
   if (!s.startsWith('media/')) return 'Use a site path under media/, a storage: key, or an allowed https URL.';
   return SAFE_PATH.test(s) && !hasTraversal(s) ? null : 'That path contains characters that are not allowed.';
 }

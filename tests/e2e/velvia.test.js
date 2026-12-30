@@ -5,10 +5,12 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { libraryTitles } from '../../js/core/library.js';
 import { startApp, startStaticServer, startBrowser, newPage, sessionCookie } from './helpers.js';
 
 const ENGINE = 'Built-in catalog engine';
-const PREVIEW_CATALOG = JSON.parse(readFileSync(new URL('../../data/catalog.json', import.meta.url), 'utf8')).titles;
+const readData = (file) => JSON.parse(readFileSync(new URL(`../../data/${file}`, import.meta.url), 'utf8'));
+const PREVIEW_CATALOG = [...libraryTitles(readData('library.json')).titles, ...readData('catalog.json').titles];
 
 let app;
 let stat;
@@ -401,8 +403,8 @@ test('Preview: the Velvia page and both panels run on the built-in engine in the
   assertCatalogLinks(cards, ids);
   for (const c of cards) assert.ok(PREVIEW_CATALOG.find((x) => x.id === idFrom(c.title, '#/title/')).minAge <= 8);
 
-  const unknown = await ask(page, 'Is Dune on Lumina?');
-  assert.match(await unknown.textContent(), /“Dune” isn’t available on Lumina/);
+  const unknown = await ask(page, 'Is Casablanca on Lumina?');
+  assert.match(await unknown.textContent(), /“Casablanca” isn’t available on Lumina/);
   assert.equal(await unknown.locator('.lm-vrec').count(), 0);
 
   await page.goto(`${stat.base}/#/title/sintel`);

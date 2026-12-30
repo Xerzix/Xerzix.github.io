@@ -12,6 +12,8 @@ js/core/              framework-free helpers; files marked "shared" also run on 
   session.js          session + library cache (My List ids, progress) + toggleList()
   bus.js store.js format.js i18n.js ratings.js text.js
   search.js similarity.js home-rows.js contrast.js   (shared with the server)
+  library.js front-page.js   data/library.json → titles, media and the front-page rows (shared)
+  library-stream.js   reads library.json while it downloads; video-source.js   what a videoSource can be (shared)
 js/api/client.js      api.<area>.<method>(); ApiError, ServerRequiredError
 js/api/static-backend.js  Preview mode (static hosting) backend
 js/ui/                components.js card.js carousel.js hero.js header.js footer.js icons.js avatars.js panels/
@@ -27,7 +29,8 @@ server/               Node ≥ 22.13, zero runtime dependencies
   services/           business logic (catalog, library, dto, audit, notifications, storage, mailer, entitlements, …)
   routes/             auto-loaded: export default function register(app, { db, services, config })
   seed/               catalog seed + Preview snapshot export
-data/                 seed/catalog.seed.json (source), catalog.json (public snapshot for Preview mode)
+data/                 library.json (front-page catalog, docs/CATALOG.md), playback.json (public playback settings), seed/catalog.seed.json (source), catalog.json (public snapshot for Preview mode)
+workers/playback/     playback service for static hosting (Cloudflare Worker): checks the viewer, signs video addresses
 media/                public Lumina Originals (HLS ladders)
 content/legal/        draft legal documents (HTML fragments, trusted, same-origin)
 tests/                unit/, server/ (node:test), e2e/ (Playwright)

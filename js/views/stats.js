@@ -194,7 +194,7 @@ export default async function render(ctx) {
         h('strong', null, 'Only you can see this. Nothing here is shared.'),
         h('p', { class: 'lm-muted lm-small' }, session.isServer
           ? 'These numbers are calculated on request from this profile’s own history. They are never shown to other profiles, other members or the Lumina team, and never used for advertising.'
-          : 'In Preview mode your history never leaves this device; these numbers are calculated in your browser.'))),
+          : 'Your history never leaves this device; these numbers are calculated in your browser.'))),
     settingRow('Keep viewing statistics', 'Turning this off hides this page. Your history is still used for Continue Watching unless you delete it.', toggle),
     settingRow('Delete my viewing data', 'Removes history and saved progress for this profile.', deleteBtn));
 

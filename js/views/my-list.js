@@ -443,7 +443,7 @@ async function collectionsTab() {
       title: 'No collections yet',
       message: session.isServer
         ? 'Group titles into your own collections — a film night, a mood, a course of study — and share them by link if you like.'
-        : 'Group titles into your own collections — a film night, a mood, a course of study. In Preview mode they are kept on this device.',
+        : 'Group titles into your own collections — a film night, a mood, a course of study. They are kept on this device.',
       actions: [newBtn],
     }));
     return wrap;
@@ -490,7 +490,7 @@ export default async function render(ctx) {
         h('h1', { class: 'lm-h1' }, 'My List'),
         h('p', { class: 'lm-disc-head__sub' }, session.isServer
           ? 'Saved titles, what you are watching, your history and your collections — private to this profile.'
-          : 'Saved titles, progress, history and collections are kept on this device in Preview mode.')),
+          : 'Saved titles, progress, history and collections are kept on this device.')),
       h('div', { class: 'lm-cluster' }, linkButton('Viewing statistics', '#/stats', { variant: 'ghost', size: 'sm', icon: 'chart' }))),
     tabset);
 }

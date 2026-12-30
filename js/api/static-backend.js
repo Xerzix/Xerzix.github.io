@@ -1,11 +1,16 @@
 // Preview-mode backend for static hosting (GitHub Pages). It reads the published catalog
-// snapshot (data/catalog.json) and keeps a device-local library in localStorage for a
+// snapshot (data/catalog.json) and the front-page library (data/library.json), and keeps a device-local library in localStorage for a
 // single "Guest" profile. It never pretends to have accounts, reviews, uploads or
 // moderation: those calls throw ServerRequiredError.
 import { ServerRequiredError, ApiError } from './client.js';
+import { hostedPlayback } from './hosted-playback.js';
 import { buildIndex, search, suggest, parseSearchParams } from '../core/search.js';
 import { similarTitles } from '../core/similarity.js';
 import { composeHome } from '../core/home-rows.js';
+import { composeFrontPage } from '../core/front-page.js';
+import { libraryTitles } from '../core/library.js';
+import { readLibrary } from '../core/library-stream.js';
+import { bus } from '../core/bus.js';
 import { store } from '../core/storage.js';
 
 const DEFAULT_PREFS = {
@@ -28,18 +33,78 @@ const notInPreview = (feature) => () => {
   throw new ServerRequiredError(feature);
 };
 
+// Enough for a front page with full rows. Smaller catalogs are simply read whole.
+const FIRST_TITLES = 150;
+
 export async function createStaticBackend() {
-  let snapshot;
-  try {
-    const res = await fetch('data/catalog.json', { cache: 'no-cache' });
-    snapshot = await res.json();
-  } catch {
-    snapshot = { titles: [], media: {} };
-  }
-  const titles = snapshot.titles || [];
-  const media = snapshot.media || {};
+  const load = async (file, read) => {
+    try {
+      const res = await fetch(file, { cache: 'no-cache' });
+      return res.ok ? await read(res) : null;
+    } catch (err) {
+      // One unreadable file (offline, or a typo in the JSON) must not take the other down.
+      console.warn(`Could not read ${file}`, err);
+      return null;
+    }
+  };
+  const [snapshot, stream] = await Promise.all([
+    load('data/catalog.json', (res) => res.json()),
+    load('data/library.json', (res) => readLibrary(res, FIRST_TITLES)),
+  ]);
+  const build = (library) => buildBackend(snapshot || {}, library || {});
+  if (!stream) return build(null);
+  const everything = stream.all.then(build, (err) => {
+    console.warn('Could not read data/library.json', err);
+    return build(null);
+  });
+  const first = await stream.first;
+  if (!first || first.complete) return everything;
+  return growingBackend(build(first), everything);
+}
+
+/**
+ * Serves the front page from the first titles of a large catalog, and answers everything else
+ * once the rest has arrived. If that changes a row of the front page, the page redraws them.
+ */
+function growingBackend(early, everything) {
+  const rowsOf = (home) => JSON.stringify(home.rows.map((r) => [r.id, r.items.map((i) => i.title.id)]));
+  let shown = null;
+  const later = (area, now = {}) => new Proxy(now, {
+    get: (own, name) => own[name] || (async (...args) => (await everything)[area][name](...args)),
+  });
+  let full = null;
+  everything.then(async (backend) => {
+    full = backend;
+    if (shown && shown !== rowsOf(await backend.catalog.home())) bus.emit('library:refresh-home', {});
+  });
+  const home = async () => {
+    if (full) return full.catalog.home();
+    const page = await early.catalog.home();
+    shown = rowsOf(page);
+    return page;
+  };
+  return {
+    ...early,
+    catalog: later('catalog', { home }),
+    discover: later('discover'),
+    library: later('library', { summary: early.library.summary }),
+    collections: later('collections'),
+    velvia: later('velvia', { status: early.velvia.status }),
+  };
+}
+
+function buildBackend(snapshot, library) {
+  // A title in both files comes from the library, unless only the snapshot has its video.
+  const ready = new Set((snapshot.titles || []).filter((t) => t.playable).map((t) => t.id));
+  const extra = libraryTitles(library);
+  extra.titles = extra.titles.filter((t) => t.playable || !ready.has(t.id));
+  const libraryIds = new Set(extra.titles.map((t) => t.id));
+  const titles = [...extra.titles, ...(snapshot.titles || []).filter((t) => !libraryIds.has(t.id))];
+  const media = { ...snapshot.media, ...Object.fromEntries(extra.media.map((m) => [m.id, m])) };
   const byId = new Map(titles.map((t) => [t.id, t]));
-  const index = buildIndex(titles);
+  // Built on the first search or browse, so a large catalog does not slow the front page down.
+  let searchIndex = null;
+  const index = () => (searchIndex ??= buildIndex(titles));
   const now = () => new Date().toISOString();
 
   // ── Device-local state ──
@@ -141,12 +206,12 @@ export async function createStaticBackend() {
       },
     },
     catalog: {
-      home: async () => composeHome(titles, signals()),
-      titles: async (q) => search(index, { ...parseSearchParams(q || {}), q: '' }),
+      home: async () => composeFrontPage(titles, signals(), library),
+      titles: async (q) => search(index(), { ...parseSearchParams(q || {}), q: '' }),
       title: async (id) => requireTitle(id),
       similar: async (id) => ({ items: similarTitles(requireTitle(id), titles, 12) }),
-      search: async (q) => search(index, parseSearchParams(q || {})),
-      suggest: async (q) => ({ suggestions: suggest(index, q) }),
+      search: async (q) => search(index(), parseSearchParams(q || {})),
+      suggest: async (q) => ({ suggestions: suggest(index(), q) }),
       genres: async () => {
         const counts = new Map();
         for (const t of titles) for (const g of t.genres || []) counts.set(g, (counts.get(g) || 0) + 1);
@@ -161,11 +226,12 @@ export async function createStaticBackend() {
           if (episodeId) episode = eps.find((e) => e.id === episodeId);
           if (!episode) {
             const last = progressRows().find((p) => p.titleId === titleId);
-            episode = (last && (last.completed ? nextEpisodeAfter(t, last.episodeId) : eps.find((e) => e.id === last.episodeId))) || eps[0];
+            episode = (last && (last.completed ? nextEpisodeAfter(t, last.episodeId) : eps.find((e) => e.id === last.episodeId))) || eps.find((e) => e.hasMedia !== false) || eps[0];
           }
         }
         const m = mediaFor(titleId, episode?.id, role === 'trailer' ? 'trailer' : 'main');
         if (!m) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this title yet.');
+        const hosted = await hostedPlayback(m, { titleId, episodeId: episode?.id || null });
         const saved = lib().progress[progressKey(titleId, episode?.id)];
         const eps = t.type === 'series' ? allEpisodes(t).filter((e) => e.hasMedia !== false) : [];
         const i = episode ? eps.findIndex((e) => e.id === episode.id) : -1;
@@ -173,7 +239,7 @@ export async function createStaticBackend() {
           titleId,
           title: summary,
           episode,
-          media: { ...m },
+          media: { ...m, ...hosted },
           next: i >= 0 ? eps[i + 1] || null : null,
           previous: i > 0 ? eps[i - 1] : null,
           resumeAt: saved && !saved.completed ? saved.positionS : 0,
@@ -189,8 +255,9 @@ export async function createStaticBackend() {
     library: {
       summary: async () => {
         const l = lib();
+        // Not limited to known titles: with a large catalog this runs before they have all arrived.
         const progress = {};
-        for (const p of progressRows()) if (!progress[p.titleId]) progress[p.titleId] = p;
+        for (const p of Object.values(l.progress).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) progress[p.titleId] ??= { ...p, episode: null };
         return { watchlistIds: [...l.watchlist].sort((a, b) => a.sortOrder - b.sortOrder).map((w) => w.titleId), progress, ratings: {} };
       },
       watchlist: async () => ({ items: [...lib().watchlist].sort((a, b) => a.sortOrder - b.sortOrder).filter((w) => byId.has(w.titleId)).map((w) => ({ ...w, title: byId.get(w.titleId) })) }),
@@ -369,13 +436,13 @@ export async function createStaticBackend() {
     // The TMDB catalogue needs the server, which holds the TMDB credential.
     tmdb: {
       status: async () => ({ configured: false, preview: true, attribution: 'This product uses the TMDB API but is not endorsed or certified by TMDB.' }),
-      genres: notInPreview('The TMDB catalogue'),
-      trending: notInPreview('The TMDB catalogue'),
-      popular: notInPreview('The TMDB catalogue'),
-      topRated: notInPreview('The TMDB catalogue'),
-      discover: notInPreview('The TMDB catalogue'),
-      search: notInPreview('The TMDB catalogue'),
-      details: notInPreview('The TMDB catalogue'),
+      genres: notInPreview('Explore'),
+      trending: notInPreview('Explore'),
+      popular: notInPreview('Explore'),
+      topRated: notInPreview('Explore'),
+      discover: notInPreview('Explore'),
+      search: notInPreview('Explore'),
+      details: notInPreview('Explore'),
     },
     creators: new Proxy({}, { get: () => notInPreview('Creator submissions') }),
     uploads: new Proxy({}, { get: () => notInPreview('Uploads') }),

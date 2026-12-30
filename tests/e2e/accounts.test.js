@@ -341,7 +341,8 @@ test('Preview mode: Settings keeps preferences on the device; server-only parts 
 
   await page.goto(`${stat.base}/#/settings/notifications`);
   await page.waitForSelector('.lm-inline-server');
-  assert.match(await page.textContent('.lm-inline-server h2'), /^Choosing notification preferences needs the Lumina server$/);
+  assert.match(await page.textContent('.lm-inline-server h2'), /^Choosing notification preferences$/);
+  assert.match(await page.textContent('.lm-inline-server'), /Coming soon/);
   assert.equal(await page.$$eval('h1', (els) => els.length), 1);
 
   await page.goto(`${stat.base}/#/settings/about`);

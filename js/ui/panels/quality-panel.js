@@ -45,8 +45,8 @@ export function qualityPanel(title) {
     body);
 
   if (api.mode !== 'server') {
-    // Preview mode has no shared telemetry; say so briefly instead of showing empty numbers.
-    body.replaceChildren(h('p', { class: 'lm-quality__note' }, icon('info'), h('span', null, 'Playback quality data is collected on the Lumina server. It is not available in Preview mode.')));
+    // Static hosting has no shared telemetry, so there is nothing to show.
+    section.hidden = true;
     return section;
   }
 
@@ -125,7 +125,7 @@ export function openQualityReport(title, episode = null, { category, selectedRes
       title: 'Report a playback problem',
       content: h('div', { class: 'lm-stack' },
         h('p', { class: 'lm-muted' }, preview
-          ? 'Reports go to the Lumina team through the Lumina server. This copy of Lumina is running in Preview mode on static hosting, so reports cannot be sent from here.'
+          ? 'Problem reports aren’t open yet. They will be available once member accounts open.'
           : 'Sign in to your Lumina account to send a report. We use reports to find and fix playback problems.')),
       actions,
     });

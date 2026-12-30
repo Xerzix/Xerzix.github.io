@@ -72,13 +72,13 @@ export default async function render(ctx) {
       class: 'lm-who__slot lm-who__slot--empty',
       'data-slot': String(index),
       disabled: preview || manage,
-      'aria-label': preview ? 'Empty slot. Accounts need the Lumina server.' : 'Empty slot. Add an identity: create an account or sign in.',
+      'aria-label': preview ? 'Empty slot. Member accounts aren’t open yet.' : 'Empty slot. Add an identity: create an account or sign in.',
       onClick: () => addIdentityDialog({ taken: new Set(data.identities.map((x) => x.avatar)), next }),
     },
     h('span', { class: 'lm-who__art lm-who__art--empty' }, h('span', { class: 'lm-who__plus', 'aria-hidden': 'true' }, icon(preview ? 'lock' : 'plus'))),
     h('span', { class: 'lm-who__name' }, preview ? 'Unavailable' : 'Add identity'),
     h('span', { class: 'lm-who__user' }, 'Not set up'),
-    h('span', { class: 'lm-who__state' }, preview ? 'Needs the Lumina server' : 'Create or sign in'));
+    h('span', { class: 'lm-who__state' }, preview ? 'Coming soon' : 'Create or sign in'));
     return h('li', { class: 'lm-who__cell' }, tile);
   }
 
@@ -87,7 +87,7 @@ export default async function render(ctx) {
     for (let i = data.identities.length; i < data.max; i++) cells.push(emptySlot(i));
     grid.replaceChildren(...cells);
     status.textContent = preview
-      ? 'This copy of Lumina is running in Preview mode on static hosting. Separate accounts need the Lumina server; you can still browse and watch the open catalog.'
+      ? 'Member accounts aren’t open yet. You can still browse everything on Lumina.'
       : data.freeSlots === 0
         ? 'This device shows the maximum of five identities. To add another, choose Manage identities and remove one — the account and its data are kept.'
         : manage ? 'Removing an identity only takes it off this screen.' : '';

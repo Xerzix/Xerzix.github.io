@@ -118,12 +118,12 @@
   --lm-z-intro: 100;
 
   /* Layout */
-  --lm-gutter: clamp(16px, 4vw, 56px);
+  --lm-gutter: clamp(16px, 4vw, 72px);
   --lm-header-h: 68px;
   --lm-bottom-nav-h: 0px;
-  --lm-maxw: 1680px;
+  --lm-maxw: 1920px;
   --lm-maxw-text: 72ch;
-  --lm-card-w: clamp(128px, 13.5vw, 212px);
+  --lm-card-w: clamp(152px, 13.5vw, 216px);
   --lm-card-w-landscape: clamp(232px, 24vw, 360px);
   --lm-row-gap: calc(clamp(8px, 0.9vw, 14px) * var(--lm-density));
 
@@ -147,7 +147,7 @@
   :root {
     --lm-header-h: 60px;
     --lm-bottom-nav-h: 64px;
-    --lm-card-w: clamp(112px, 30vw, 150px);
+    --lm-card-w: clamp(116px, 38vw, 168px);
     --lm-card-w-landscape: clamp(220px, 72vw, 300px);
   }
 }

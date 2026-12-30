@@ -6,9 +6,22 @@ import { config, ROOT } from '../config.js';
 import { cdnUrl } from '../services/artwork.js';
 import { now, toJson } from '../db/index.js';
 import { log } from '../lib/log.js';
+import { librarySeed } from '../../js/core/library.js';
 import { minAgeFor } from '../../js/core/ratings.js';
 
 export const SEED_FILE = join(ROOT, 'data', 'seed', 'catalog.seed.json');
+export const LIBRARY_FILE = join(ROOT, 'data', 'library.json');
+
+/** The front-page catalog (docs/CATALOG.md), or null when the file is absent. */
+export function readLibrary() {
+  return existsSync(LIBRARY_FILE) ? JSON.parse(readFileSync(LIBRARY_FILE, 'utf8')) : null;
+}
+
+/** Adds library titles the database does not have yet. Titles already there are left alone. */
+export function importLibrary(db) {
+  const library = config.seedLibrary ? readLibrary() : null;
+  return library ? importCatalog(db, librarySeed(library)) : 0;
+}
 
 function insertMedia(db, m, { titleId, episodeId = null, role = 'main' }) {
   if (!m) return;
@@ -67,7 +80,10 @@ export function importCatalog(db, seed) {
 export function seedIfEmpty(db) {
   const count = db.get('SELECT COUNT(*) AS n FROM titles').n;
   if (count > 0 || !existsSync(SEED_FILE)) return 0;
-  const added = importCatalog(db, JSON.parse(readFileSync(SEED_FILE, 'utf8')));
+  const seed = JSON.parse(readFileSync(SEED_FILE, 'utf8'));
+  // Both catalogs arrive together, so the original titles do not count as newer than the library.
+  const addedAt = config.seedLibrary ? readLibrary()?.addedAt : undefined;
+  const added = importCatalog(db, { titles: seed.titles.map((t) => ({ addedAt, ...t })) }) + importLibrary(db);
   log.info('catalog seeded', { titles: added });
   return added;
 }
