@@ -130,7 +130,7 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 - Admin dashboard: notifications (including follows of series, genres and creators), curated genres and editorial collections, artwork sync, and draft legal pages.
 - Delivery: Brotli/gzip for text assets and API JSON, a preloaded module graph and a single variable UI font (`docs/STREAMING.md` §4).
 
-**Tests:** `npm test` runs 407 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 103 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
+**Tests:** `npm test` runs 408 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 103 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
 
 **Known gaps**
 - **Phone page load is closer but still misses its target.** Emulated mid-range phone LCP went from about 6 s to about 3 s, against a 2.5 s target, and stays there with 5,000 titles in the catalog. The hero backdrop is the remaining cost; the options are in `docs/STREAMING.md` §4.

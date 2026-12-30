@@ -9,21 +9,17 @@ Movies / TV Shows / Search ──asks──▶ catalog service (workers/catalog)
                                      holds the credential, caches answers
 ```
 
-Until the service is set up, the site shows the titles in `data/library.json`, as before. If you run the Lumina server (`npm start`), you do not need the service: set `TMDB_API_TOKEN` in `.env`.
+Without the service, the site shows the titles in `data/library.json`, as before. If you run the Lumina server (`npm start`), you do not need the service: set `TMDB_API_TOKEN` in `.env`.
 
-## Set-up (about 10 minutes, in the browser)
+## Set-up
 
-You do these steps, because they use your accounts. The credential must never go in this repository or in a chat.
+The service runs as the Worker `lumina-catalog` at `https://lumina-catalog.xerzix.workers.dev`, and `data/catalog-service.json` points the site to it. It was deployed from `workers/catalog/index.js` on 30 December 2026.
 
-1. **Get a TMDB credential.** Sign up at themoviedb.org, then open Settings → API and request a key. Copy the **API Read Access Token** (the long one). Do not reuse the old key from this repository's history: it was public (`docs/CREDENTIAL_ROTATION.md`).
-2. **Create the service.** In the Cloudflare dashboard (a free account is enough) create a Worker named `lumina-catalog`. Open its code editor, replace everything with the contents of `workers/catalog/index.js`, and deploy.
-3. **Add the credential.** In the Worker's settings, under variables and secrets, add a **secret** named `TMDB_API_TOKEN` and paste the token.
-4. **Tell the site.** Put the Worker's address in `data/catalog-service.json` and publish:
-   ```json
-   "service": "https://lumina-catalog.<you>.workers.dev"
-   ```
+**The credential.** In the Cloudflare dashboard open Workers & Pages → `lumina-catalog` → Settings → Variables and Secrets, and add a **Secret** named `TMDB_API_TOKEN`. Its value is TMDB's API Read Access Token or its shorter API Key (themoviedb.org → Settings → API); the service recognises either. Never put it in this repository or in a chat. To replace it, edit the secret there. Do not reuse the old key from this repository's history (`docs/CREDENTIAL_ROTATION.md`).
 
-With a terminal instead of steps 2 and 3, in `workers/catalog`: `npx wrangler login`, `npx wrangler deploy`, `npx wrangler secret put TMDB_API_TOKEN`. This also switches on the per-visitor request limit in `wrangler.toml`.
+**A new version.** After changing `workers/catalog/index.js`, run `npx wrangler deploy` in `workers/catalog`, or paste the file into the Worker's editor in the dashboard. The secret stays.
+
+**Switching it off.** Set `"service"` in `data/catalog-service.json` to `null`: the site shows the titles in `data/library.json` again.
 
 The service answers only `https://xerzix.github.io`. For another address set the variable `ALLOWED_ORIGINS` (comma-separated).
 

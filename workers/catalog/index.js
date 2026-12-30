@@ -6,8 +6,8 @@
 // TMDB request. This file has no imports on purpose: it can be pasted into the Cloudflare
 // dashboard as it is. Set-up steps: docs/CATALOG_SERVICE.md.
 //
-// Secret (one of the two):  TMDB_API_TOKEN  or  TMDB_API_KEY
-// Optional variable:        ALLOWED_ORIGINS  (comma-separated; defaults to the address below)
+// Secret:             TMDB_API_TOKEN  (TMDB's "API Read Access Token", or its shorter "API Key")
+// Optional variable:  ALLOWED_ORIGINS  (comma-separated; defaults to the address below)
 const DEFAULT_ORIGIN = 'https://xerzix.github.io';
 const API = 'https://api.themoviedb.org/3';
 const MAX_PAGE = 500; // TMDB's own limit for every list
@@ -49,6 +49,13 @@ export function readRequest(url) {
   return { path, params, ttl: route.ttl };
 }
 
+/** TMDB has two credentials: a long token for a header, and a 32-character key for the address. */
+function withCredential(target, headers, env) {
+  const secret = (env.TMDB_API_TOKEN || env.TMDB_API_KEY).trim();
+  if (/^[0-9a-f]{32}$/i.test(secret)) target.searchParams.set('api_key', secret);
+  else headers.Authorization = `Bearer ${secret}`;
+}
+
 const failure = (status, code, message, headers = {}) => Response.json({ error: { code, message } }, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 
 async function answer(request, env, ctx) {
@@ -68,8 +75,7 @@ async function answer(request, env, ctx) {
 
   const target = new URL(`${env.TMDB_API_BASE || API}${asked.path}?${asked.params}`);
   const headers = { Accept: 'application/json' };
-  if (env.TMDB_API_TOKEN) headers.Authorization = `Bearer ${env.TMDB_API_TOKEN.trim()}`;
-  else target.searchParams.set('api_key', env.TMDB_API_KEY.trim());
+  withCredential(target, headers, env);
   let res;
   try {
     res = await fetch(target, { headers, signal: AbortSignal.timeout(10_000) });

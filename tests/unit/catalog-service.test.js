@@ -47,6 +47,22 @@ test('the service passes on catalogue requests and never the credential', async 
   assert.match(calls[0], /include_adult=false/);
 });
 
+test('either kind of TMDB credential works under either name, each sent the way TMDB expects', async () => {
+  const short = '0123456789abcdef0123456789abcdef';
+  const real = globalThis.fetch;
+  try {
+    for (const name of ['TMDB_API_TOKEN', 'TMDB_API_KEY']) for (const secret of [short, ` ${TOKEN}\n`]) {
+      let sent;
+      globalThis.fetch = async (url, init) => { sent = { key: new URL(url).searchParams.get('api_key'), auth: init.headers.Authorization }; return Response.json({ genres: [] }); };
+      const res = await worker.fetch(new Request('https://catalog.test/genre/movie/list', { headers: { Origin: SITE } }), { [name]: secret }, { waitUntil() {} });
+      assert.equal(res.status, 200);
+      assert.deepEqual(sent, secret === short ? { key: short, auth: undefined } : { key: null, auth: `Bearer ${TOKEN}` }, name);
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test('the service refuses other sites, methods, addresses and parameters', async () => {
   const code = async (...a) => { const r = await service(...a); return [r.status, (await r.json()).error.code]; };
   const ok = 'https://catalog.test/discover/movie?page=1';

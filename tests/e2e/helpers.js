@@ -41,6 +41,8 @@ export async function newPage(browser, { base, skipIntro = true, skipWho = true,
   if (cookies.length) await context.addCookies(cookies.map((c) => ({ ...c, url: base })));
   // External media/font hosts are unreachable in CI sandboxes; fail them fast.
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+  // The live catalog service is never part of a test; tests/e2e/full-catalog.test.js has its own.
+  await context.route('**/data/catalog-service.json', (route) => route.fulfill({ json: { service: null } }));
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));

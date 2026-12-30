@@ -1,4 +1,4 @@
 {
   "about": "Where the full movie and TV catalog comes from on static hosting. Public: never put a key in this file. See docs/CATALOG_SERVICE.md.",
-  "service": null
+  "service": "https://lumina-catalog.xerzix.workers.dev"
 }
