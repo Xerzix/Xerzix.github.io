@@ -57,7 +57,7 @@ export function tmdbRow({ id, title, subtitle, href, items }) {
 
 /** The credit TMDB's terms require wherever its data appears. */
 export function tmdbCredit({ compact = false } = {}) {
-  const logo = h('img', { class: 'lm-tmdb-credit__logo', src: TMDB_LOGO, alt: 'TMDB', width: 92, height: 12, loading: 'lazy', decoding: 'async' });
+  const logo = h('img', { class: 'lm-tmdb-credit__logo', src: TMDB_LOGO, alt: 'TMDB', width: 166, height: 12, loading: 'lazy', decoding: 'async' });
   logo.addEventListener('error', () => logo.replaceWith(h('span', { class: 'lm-tmdb-credit__name' }, 'TMDB')), { once: true });
   return h('aside', { class: ['lm-tmdb-credit', compact && 'lm-tmdb-credit--compact'], 'aria-label': 'Data source' },
     h('a', { class: 'lm-tmdb-credit__mark', href: TMDB_URL, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'The Movie Database (TMDB), opens in a new tab' }, logo),
@@ -79,6 +79,9 @@ export function tmdbError(err, { retry } = {}) {
   }
   if (err?.code === 'NOT_FOUND' || err?.status === 404) {
     return emptyState({ title: 'Title not found', message: 'TMDB has no entry at this address. It may have been removed.', actions: [h('a', { class: 'lm-btn lm-btn--primary', href: '#/explore' }, h('span', null, 'Back to Explore'))] });
+  }
+  if (err?.code === 'PROFILE_RESTRICTED') {
+    return emptyState({ title: 'Not available on this profile', message: 'This title is outside the maturity setting for this profile, or has no rating we can check.' });
   }
   if (err?.code === 'TMDB_BUSY' || err?.code === 'RATE_LIMITED') {
     return errorState({ message: 'TMDB is busy right now. Wait a few seconds and try again.' }, { retry });
@@ -106,6 +109,8 @@ export function infiniteGrid({ fetchPage, empty, signal, noun = ['title', 'title
     let first;
     try {
       first = await fetchPage(1);
+      // For an age-limited profile a page can come back empty while later ones are not.
+      while (first.filtered && !first.items.length && first.page < Math.min(first.totalPages, 5)) first = await fetchPage(first.page + 1);
     } catch (err) {
       if (my !== seq || err?.name === 'AbortError' || signal?.aborted) return;
       el.removeAttribute('aria-busy');

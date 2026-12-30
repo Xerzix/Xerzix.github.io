@@ -88,7 +88,7 @@ export async function refreshLibrary() {
 }
 
 /** Adds or removes a title from My List. Returns the new state (true = in list). */
-export async function toggleList(titleId) {
+export async function toggleList(titleId, title = null) {
   const inList = library.listIds.has(titleId);
   if (inList) {
     library.listIds.delete(titleId);
@@ -105,7 +105,7 @@ export async function toggleList(titleId) {
   library.listIds.add(titleId);
   bus.emit('library:changed', { titleId });
   try {
-    await api.library.addToList(titleId);
+    await api.library.addToList(titleId, title);
   } catch (err) {
     library.listIds.delete(titleId);
     bus.emit('library:changed', { titleId });

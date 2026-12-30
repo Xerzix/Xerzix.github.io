@@ -4,7 +4,10 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import worker, { readRequest } from '../../workers/catalog/index.js';
-import { createRemoteCatalog, limiter } from '../../js/api/remote-catalog.js';
+import { createRemoteCatalog } from '../../js/api/remote-catalog.js';
+import { limiter } from '../../js/core/limiter.js';
+import { catalogTitle, parseCatalogId, savedItem } from '../../js/core/catalog-title.js';
+import { strictestRating } from '../../server/services/catalog-guard.js';
 import { alternate, createFeed, findGenre, ownMatcher } from '../../js/core/catalog-feed.js';
 import { BROWSE_LISTS, BROWSE_SORTS, browseParams } from '../../js/core/tmdb-catalog.js';
 import { libraryTitles } from '../../js/core/library.js';
@@ -174,17 +177,36 @@ test('genres by Lumina’s names find the combined TV genres; two lists read as 
   assert.deepEqual([both.items, both.totalPages, both.totalResults, both.reach], [[1, 3, 2], 500, 90_040, 10_040]);
 });
 
-test('kids and maturity-limited profiles never get the full catalogue, which has no age ratings', async () => {
+test('a limited profile gets the full catalogue only where the server can hold titles back', async () => {
   const { api } = await import('../../js/api/client.js');
   const { session } = await import('../../js/core/session.js');
   const { hasFullCatalog } = await import('../../js/core/full-catalog.js');
   api.tmdb = { status: async () => ({ configured: true }) };
-  const seen = [];
-  for (const profile of [null, { isKids: false, maxAge: null }, { isKids: true, maxAge: 7 }, { isKids: false, maxAge: 13 }]) {
-    session.profile = profile;
-    seen.push(await hasFullCatalog());
+  const profiles = [null, { isKids: false, maxAge: null }, { isKids: true, maxAge: null }, { isKids: false, maxAge: 13 }];
+  for (const [mode, expected] of [['static', [true, true, false, false]], ['server', [true, true, true, true]]]) {
+    session.mode = mode;
+    const seen = [];
+    for (session.profile of profiles) seen.push(await hasFullCatalog());
+    assert.deepEqual(seen, expected, mode);
   }
-  assert.deepEqual(seen, [true, true, false, false]);
+});
+
+test('ratings: only official US ones count, and the strictest of several wins', () => {
+  const us = (...codes) => ({ results: [{ iso_3166_1: 'DE', release_dates: [{ certification: '0' }] }, { iso_3166_1: 'US', release_dates: codes.map((certification) => ({ certification })) }] });
+  assert.equal(strictestRating('movie', us('', 'PG', 'NR')), 'PG');
+  assert.equal(strictestRating('movie', us('PG', 'R')), 'R');
+  for (const none of [us('', 'NR'), us('U'), { results: [] }, null]) assert.equal(strictestRating('movie', none), null);
+  assert.equal(strictestRating('tv', { results: [{ iso_3166_1: 'GB', rating: 'U' }] }), null);
+  assert.equal(strictestRating('tv', { results: [{ iso_3166_1: 'US', rating: 'TV-Y7' }] }), 'TV-Y7');
+});
+
+test('a catalogue title has the shape of any other title, no video, and counts as adult until rated', () => {
+  const t = catalogTitle({ id: 603, type: 'movie', title: 'A film', year: 1999, rating: 8.2, genres: ['Action'] });
+  assert.deepEqual([t.id, t.href, t.playable, t.minAge, t.ageRating], ['catalog-movie-603', '#/catalog/movie/603', false, 18, null]);
+  assert.equal(catalogTitle({ id: 1, type: 'tv', title: 'x', certification: 'TV-Y' }).minAge, 0);
+  assert.deepEqual(parseCatalogId('catalog-tv-1399'), { type: 'tv', id: 1399 });
+  for (const bad of ['interstellar', 'catalog-movie-', 'catalog-person-1', 'catalog-movie-1x', null]) assert.equal(parseCatalogId(bad), null);
+  assert.deepEqual(Object.keys(savedItem({ id: 1, type: 'tv', title: 'x', cast: [1], recommendations: [2] })).filter((k) => ['cast', 'recommendations'].includes(k)), []);
 });
 
 test('the published settings hold an address at most, never a key', () => {

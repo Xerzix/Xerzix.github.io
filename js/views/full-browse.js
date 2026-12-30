@@ -7,7 +7,8 @@ import { plural } from '../core/format.js';
 import { createFeed, findGenre, genreNames } from '../core/catalog-feed.js';
 import { CLASSIC_BEFORE } from '../core/tmdb-catalog.js';
 import { normalize } from '../core/text.js';
-import { ownTitles } from '../core/full-catalog.js';
+import { isLimitedProfile, ownTitles } from '../core/full-catalog.js';
+import { session } from '../core/session.js';
 import { feedGrid } from '../ui/feed-grid.js';
 import { icon } from '../ui/icons.js';
 import { button, emptyState, linkButton } from '../ui/components.js';
@@ -48,6 +49,7 @@ export default async function fullBrowse(ctx, { type }) {
   const tv = type === 'tv';
   const name = tv ? 'TV Shows' : 'Movies';
   const base = tv ? '/tv' : '/movies';
+  const limited = isLimitedProfile();
   const noun = tv ? ['series', 'series'] : ['film', 'films'];
   ctx.setTitle(name);
 
@@ -79,7 +81,8 @@ export default async function fullBrowse(ctx, { type }) {
   function newFeed() {
     const [from, to] = state.years ? state.years.split('-').map(Number) : [];
     const genre = findGenre(genres, state.genre);
-    const inOrder = { startPage: state.page, match: own.match };
+    // With an age limit, pages arrive with the unsuitable titles taken out: fetch until a row fills.
+    const inOrder = { startPage: state.page, match: own.match, atLeast: limited ? 12 : 1 };
     if (state.q) {
       const filters = { genre: genre?.name, q: state.q };
       const feed = createFeed({
@@ -87,9 +90,8 @@ export default async function fullBrowse(ctx, { type }) {
         fetchPage: (page) => api.tmdb.search({ q: state.q, type, page }),
         own: state.page === 1 ? own.titles.filter((t) => ownBelongs(t, filters)) : [],
         accept: genre ? (item) => item.genres.includes(genre.name) : null,
-        atLeast: genre ? 12 : 1,
+        ...(genre ? { atLeast: 12 } : {}),
       });
-      feed.filtered = !!genre;
       return feed;
     }
     // Lumina's own titles lead Popular, sit in date order, and otherwise appear where they rank.
@@ -105,6 +107,10 @@ export default async function fullBrowse(ctx, { type }) {
 
   const sub = h('p', { class: 'lm-disc-head__sub' });
   const describe = (feed) => {
+    if (limited && !state.q) {
+      sub.textContent = `${name} rated for ${session.profile.name}.`;
+      return;
+    }
     if (state.q) {
       sub.textContent = `Search results for “${state.q}”${state.genre ? ` in ${state.genre}` : ''}.`;
       return;
@@ -118,7 +124,8 @@ export default async function fullBrowse(ctx, { type }) {
 
   // ── Results ──
   const slot = h('div');
-  const key = history.state?.key;
+  // Another profile must never get back to this one's titles.
+  const key = history.state?.key && `${session.profile?.id || ''}|${history.state.key}`;
   let running = null;
   function show(feed) {
     running?.abort();

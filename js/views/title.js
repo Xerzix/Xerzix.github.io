@@ -12,6 +12,7 @@ import { listButton, playHref, titleMeta } from '../ui/card.js';
 import { icon } from '../ui/icons.js';
 import { artImg } from '../ui/artwork.js';
 import { button, emptyState, errorState, linkButton, sectionHead, toast, toastError } from '../ui/components.js';
+import { catalogHref, parseCatalogId } from '../core/catalog-title.js';
 import { navigate } from '../core/router.js';
 import { reviewsPanel } from '../ui/panels/reviews-panel.js';
 import { velviaPanel } from '../ui/panels/velvia-panel.js';
@@ -286,6 +287,11 @@ function detailsSection(t) {
 // ── Page ──────────────────────────────────────────────────
 export default async function render(ctx) {
   const id = ctx.params.id;
+  const inCatalog = parseCatalogId(id);
+  if (inCatalog) {
+    ctx.navigate(catalogHref(inCatalog), { replace: true });
+    return h('div');
+  }
   let t;
   try {
     t = await api.catalog.title(id);

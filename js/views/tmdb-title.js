@@ -12,7 +12,9 @@ import { icon } from '../ui/icons.js';
 import { artImg } from '../ui/artwork.js';
 import { emptyState, errorState, linkButton, loading, sectionHead } from '../ui/components.js';
 import { carousel } from '../ui/carousel.js';
-import { catalogCard, scoreBadge } from '../ui/feed-grid.js';
+import { catalogTitle } from '../core/catalog-title.js';
+import { listButton, scoreBadge } from '../ui/card.js';
+import { catalogCard } from '../ui/feed-grid.js';
 import { hasFullCatalog, ownTitles } from '../core/full-catalog.js';
 import { ratingBadge, releaseDate, tmdbCredit, tmdbError, tmdbRow, typeLabel } from '../ui/tmdb.js';
 import { session } from '../core/session.js';
@@ -25,7 +27,7 @@ function hero(t, { ours }) {
     t.certification ? h('span', { class: 'lm-badge lm-badge--solid', title: 'US certification' }, t.certification) : null,
     t.type === 'movie' && t.runtimeMin ? h('span', null, runtime(t.runtimeMin)) : null,
     t.type === 'tv' && t.seasonCount ? h('span', null, plural(t.seasonCount, 'season')) : null,
-    ours ? scoreBadge(t) : ratingBadge(t, { long: true }));
+    ours ? scoreBadge(catalogTitle(t)) : ratingBadge(t, { long: true }));
   return h('section', { class: 'lm-detail__hero' },
     h('div', { class: 'lm-detail__backdrop', 'aria-hidden': 'true' },
       t.backdrop ? artImg({ src: t.backdrop.src, srcset: t.backdrop.srcset, sizes: '100vw', kind: 'backdrop', loading: 'eager', fetchpriority: 'high' }) : null),
@@ -48,7 +50,8 @@ function hero(t, { ours }) {
         h('p', { class: 'lm-detail__synopsis' }, t.overview || (ours ? 'No description yet.' : 'TMDB has no overview for this title yet.')),
         h('p', { class: 'lm-detail__notice', role: 'note' }, icon('info', { size: 16 }), h('span', null, ours ? 'Coming soon: this title does not have a video on Lumina yet.' : 'Listed from The Movie Database for discovery. Search Lumina to see whether it is available to stream.')),
         h('div', { class: 'lm-detail__actions' },
-          ours ? linkButton(t.type === 'tv' ? 'More TV shows' : 'More movies', t.type === 'tv' ? '#/tv' : '#/movies', { variant: 'primary', icon: t.type === 'tv' ? 'tv' : 'film' }) : linkButton('Find on Lumina', `#/search?q=${enc(t.title)}`, { variant: 'primary', icon: 'search' }),
+          ours ? listButton(catalogTitle(t), { size: undefined, variant: 'primary', label: true }) : null,
+          ours ? linkButton(t.type === 'tv' ? 'More TV shows' : 'More movies', t.type === 'tv' ? '#/tv' : '#/movies', { variant: 'glass', icon: t.type === 'tv' ? 'tv' : 'film' }) : linkButton('Find on Lumina', `#/search?q=${enc(t.title)}`, { variant: 'primary', icon: 'search' }),
           ours ? null : h('a', { class: 'lm-btn lm-btn--glass', href: t.tmdbUrl, target: '_blank', rel: 'noopener noreferrer' }, h('span', null, 'View on TMDB'), icon('external', { size: 14 })),
           t.homepage ? h('a', { class: 'lm-btn lm-btn--ghost', href: t.homepage, target: '_blank', rel: 'noopener noreferrer' }, h('span', null, 'Official site'), icon('external', { size: 14 })) : null))));
 }
@@ -145,6 +148,9 @@ function detailsSection(t, { ours }) {
 function catalogError(err, { retry } = {}) {
   if (err?.code === 'NOT_FOUND' || err?.status === 404 || err?.code === 'SERVER_REQUIRED') {
     return emptyState({ title: 'Title not found', message: 'There is no title at this address. It may have been removed.', actions: [linkButton('Browse movies', '#/movies', { variant: 'primary' }), linkButton('Search', '#/search', { variant: 'ghost' })] });
+  }
+  if (err?.code === 'PROFILE_RESTRICTED') {
+    return emptyState({ title: 'Not available on this profile', message: 'This title is outside the maturity setting for this profile, or has no rating we can check.', actions: [linkButton('Keep browsing', '#/', { variant: 'primary' })] });
   }
   return errorState({ message: 'We couldn’t load this title just now. Please try again.' }, { retry });
 }

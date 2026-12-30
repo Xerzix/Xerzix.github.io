@@ -314,3 +314,8 @@
 .lm-srch__more > .lm-section-head {
   margin-bottom: var(--lm-space-5);
 }
+
+.lm-about__credit {
+  display: inline-flex;
+  margin-bottom: var(--lm-space-3);
+}

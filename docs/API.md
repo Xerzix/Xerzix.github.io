@@ -51,7 +51,7 @@ JSON over HTTPS, same-origin, cookie session. The browser client lives in `js/ap
 | GET | `/api/discover` | `{sections: [{id, title, description?, items: [{title, reason?}], creators?: [{id, name}]}]}` (personalised discovery page; `creators` on the creator-spotlight section lists the followable creators named in the row) |
 
 ## TMDB catalogue (public, read-only, rate-limited)
-The server calls TMDB with `TMDB_API_KEY` (v3) or `TMDB_API_TOKEN` (v4); the credential never appears in a response. Lists return `{ page, totalPages, totalResults, items }` (pages 1–500, TMDB's own limit); items are `{ id, type: 'movie'|'tv', title, originalTitle, overview, releaseDate, year, rating (0–10 or null), voteCount, genres, poster: {src, srcset}|null, backdrop }` with image URLs on `image.tmdb.org`. Without a credential every data endpoint answers `503 TMDB_NOT_CONFIGURED`; TMDB failures answer `502 TMDB_UNAVAILABLE`, `502 TMDB_AUTH_FAILED` or `503 TMDB_BUSY`.
+The server calls TMDB with `TMDB_API_KEY` (v3) or `TMDB_API_TOKEN` (v4); the credential never appears in a response. Lists return `{ page, totalPages, totalResults, items }` (pages 1–500, TMDB's own limit); items are `{ id, type: 'movie'|'tv', title, originalTitle, overview, releaseDate, year, rating (0–10 or null), voteCount, genres, poster: {src, srcset}|null, backdrop }` with image URLs on `image.tmdb.org`. For a profile with a maturity limit every list keeps only titles whose official US rating allows it (items then have `certification`, and the page has `filtered: true`); other titles answer `403 PROFILE_RESTRICTED`. Without a credential every data endpoint answers `503 TMDB_NOT_CONFIGURED`; TMDB failures answer `502 TMDB_UNAVAILABLE`, `502 TMDB_AUTH_FAILED` or `503 TMDB_BUSY`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -203,3 +203,5 @@ All admin routes are under `/api/admin/*`. Every mutation writes an audit log en
 - Platform: `GET /api/admin/health`, `GET /api/admin/logs?level&limit&q`, `GET /api/admin/playback-errors`, `GET /api/admin/quality-reports`, `GET /api/admin/audit?actor&action&page`, `GET/PUT /api/admin/settings` *(admin)*, `GET/POST /api/admin/announcements`, `DELETE /api/admin/announcements/:id`, `GET /api/admin/usage` (storage in use, estimated bandwidth from playback telemetry)
 
 Private media: `/media/private/<key>?exp&sig` returns an HMAC-signed, expiring, directory-scoped grant (`server/services/storage.js`).
+
+`PUT` and `DELETE /api/library/watchlist/:titleId` also take titles of the full catalogue, as `catalog-movie-<id>` and `catalog-tv-<id>`.

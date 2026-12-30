@@ -2,6 +2,7 @@
 // holds the credential. Its address is in data/catalog-service.json; until one is filled in, the
 // site shows the titles in data/library.json as before.
 import { ApiError } from './client.js';
+import { limiter } from '../core/limiter.js';
 import { TmdbCatalog } from '../core/tmdb-catalog.js';
 
 const MAX_AT_ONCE = 4;
@@ -9,25 +10,6 @@ const CACHED_PAGES = 200;
 const LONGEST_WAIT = 15;
 
 const wait = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
-
-/** Runs at most `max` jobs at once; the rest wait their turn. */
-export function limiter(max) {
-  const queue = [];
-  let running = 0;
-  const next = () => {
-    if (running >= max || !queue.length) return;
-    running++;
-    const { job, resolve, reject } = queue.shift();
-    job().then(resolve, reject).finally(() => {
-      running--;
-      next();
-    });
-  };
-  return (job) => new Promise((resolve, reject) => {
-    queue.push({ job, resolve, reject });
-    next();
-  });
-}
 
 /** A catalogue that asks `service` for everything. */
 export function createRemoteCatalog(service, { fetchImpl = (...a) => fetch(...a), sleep = wait } = {}) {

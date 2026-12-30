@@ -318,6 +318,7 @@ export class AccountService {
       sessions: this.sessions(id, currentSessionId).map(({ id: _id, ...s }) => s),
       profiles: rows('SELECT * FROM profiles WHERE account_id = ? ORDER BY created_at', id).map(profileDto),
       watchlist: rows(`SELECT profile_id AS profileId, title_id AS titleId, added_at AS addedAt, sort_order AS sortOrder FROM watchlist WHERE profile_id IN (${profileIds}) ORDER BY profile_id, sort_order`, id),
+      catalogWatchlist: rows(`SELECT profile_id AS profileId, title_id AS titleId, added_at AS addedAt, sort_order AS sortOrder FROM catalog_watchlist WHERE profile_id IN (${profileIds}) ORDER BY profile_id, sort_order`, id),
       progress: rows(
         `SELECT profile_id AS profileId, title_id AS titleId, NULLIF(episode_id, '') AS episodeId, position_s AS positionS, duration_s AS durationS,
                 completed, updated_at AS updatedAt FROM progress WHERE profile_id IN (${profileIds}) ORDER BY updated_at DESC`, id,

@@ -2,6 +2,10 @@
 import { requireProfile } from '../auth/session.js';
 import { v } from '../lib/validate.js';
 import { rateLimit } from '../lib/security.js';
+import { parseCatalogId } from '../../js/core/catalog-title.js';
+import { CatalogGuard } from '../services/catalog-guard.js';
+import { CatalogList } from '../services/catalog-list.js';
+import { TmdbCatalog } from '../services/tmdb-catalog.js';
 
 const progressSchema = v.object({
   titleId: v.string().max(80),
@@ -12,32 +16,46 @@ const progressSchema = v.object({
   watchedDelta: v.number().min(0).max(120).optional(),
 });
 
-export default function register(app, { db, services }) {
+export default function register(app, { db, services, config }) {
   const { library, catalog } = services;
+  services.tmdb ??= new TmdbCatalog(config);
+  services.catalogGuard ??= new CatalogGuard(services.tmdb);
+  // Titles of the full catalogue on My List (ids like catalog-movie-603).
+  const saved = new CatalogList(db, services.tmdb, services.catalogGuard);
+  const byOrder = (a, b) => a.sortOrder - b.sortOrder || Date.parse(b.addedAt) - Date.parse(a.addedAt);
   const withTitles = (rows, key = 'titleId') => {
     const byId = catalog.load().byId;
     return rows.filter((r) => byId.has(r[key])).map((r) => ({ ...r, title: byId.get(r[key]) }));
   };
 
-  app.get('/api/library/summary', requireProfile, (ctx) => library.summary(ctx.profile.id));
+  app.get('/api/library/summary', requireProfile, (ctx) => {
+    const summary = library.summary(ctx.profile.id);
+    return { ...summary, watchlistIds: [...summary.watchlistIds, ...saved.rows(ctx.profile).map((r) => r.title_id)] };
+  });
 
-  app.get('/api/library/watchlist', requireProfile, (ctx) => ({
-    items: withTitles(library.watchlistIds(ctx.profile.id).map((w) => ({ titleId: w.title_id, addedAt: w.added_at, sortOrder: w.sort_order }))),
+  app.get('/api/library/watchlist', requireProfile, async (ctx) => ({
+    items: [
+      ...withTitles(library.watchlistIds(ctx.profile.id).map((w) => ({ titleId: w.title_id, addedAt: w.added_at, sortOrder: w.sort_order }))),
+      ...await saved.items(ctx.profile),
+    ].sort(byOrder),
   }));
 
-  app.put('/api/library/watchlist/:titleId', requireProfile, rateLimit('list', { max: 120, windowMs: 60_000, by: 'account' }), (ctx) => {
-    library.addToList(ctx.profile, ctx.params.titleId);
+  app.put('/api/library/watchlist/:titleId', requireProfile, rateLimit('list', { max: 120, windowMs: 60_000, by: 'account' }), async (ctx) => {
+    if (parseCatalogId(ctx.params.titleId)) await saved.add(ctx.profile, ctx.params.titleId);
+    else library.addToList(ctx.profile, ctx.params.titleId);
     return { ok: true };
   });
 
   app.delete('/api/library/watchlist/:titleId', requireProfile, (ctx) => {
-    library.removeFromList(ctx.profile.id, ctx.params.titleId);
+    if (parseCatalogId(ctx.params.titleId)) saved.remove(ctx.profile.id, ctx.params.titleId);
+    else library.removeFromList(ctx.profile.id, ctx.params.titleId);
     return { ok: true };
   });
 
   app.put('/api/library/watchlist-order', requireProfile, async (ctx) => {
     const { titleIds } = v.parse(v.object({ titleIds: v.array(v.string().max(80)).max(1000) }), await ctx.body());
     library.reorderList(ctx.profile.id, titleIds);
+    saved.reorder(ctx.profile.id, titleIds);
     return { ok: true };
   });
 

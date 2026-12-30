@@ -163,7 +163,7 @@ export class Context {
       'Cache-Control': this._headers['Cache-Control'] || 'no-store',
     };
     if (Buffer.byteLength(payload) >= COMPRESS_JSON_BYTES) {
-      headers.Vary = 'Accept-Encoding';
+      headers.Vary = [this._headers.Vary, 'Accept-Encoding'].filter(Boolean).join(', ');
       const encoding = pickEncoding(this.header('accept-encoding'));
       if (encoding === 'br') payload = brotliCompressSync(payload, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } });
       else if (encoding === 'gzip') payload = gzipSync(payload, { level: 6 });

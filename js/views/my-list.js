@@ -104,7 +104,7 @@ async function listTab(ctx) {
         onClick: async () => {
           if (order.some((x) => x.titleId === item.titleId)) return;
           try {
-            await api.library.addToList(item.titleId);
+            await api.library.addToList(item.titleId, item.title);
             await api.library.reorderList(before);
             order = [...order];
             order.splice(Math.min(index, order.length), 0, item);

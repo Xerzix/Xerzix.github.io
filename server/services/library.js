@@ -21,7 +21,7 @@ export class LibraryService {
 
   addToList(profile, titleId) {
     this.assertVisible(profile, titleId);
-    const min = this.db.get('SELECT MIN(sort_order) AS m FROM watchlist WHERE profile_id = ?', profile.id)?.m ?? 0;
+    const min = this.db.get('SELECT MIN(m) AS m FROM (SELECT MIN(sort_order) AS m FROM watchlist WHERE profile_id = ? UNION ALL SELECT MIN(sort_order) FROM catalog_watchlist WHERE profile_id = ?)', profile.id, profile.id)?.m ?? 0;
     this.db.run('INSERT OR IGNORE INTO watchlist (profile_id, title_id, added_at, sort_order) VALUES (?, ?, ?, ?)', profile.id, titleId, now(), min - 1);
   }
 

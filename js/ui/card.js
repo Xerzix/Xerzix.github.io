@@ -14,7 +14,15 @@ export function qualityBadge(t) {
   return h('span', { class: ['lm-badge', t.quality === '4K' && 'lm-badge--4k'], title: t.quality === '4K' ? 'Available in 4K Ultra HD' : t.quality === 'HD' ? 'Available in HD' : 'Standard definition' }, t.quality === '4K' ? '4K UHD' : t.quality);
 }
 
+/** Viewers' score out of 10 for a title of the full catalogue, or null while nobody has voted. */
+export function scoreBadge(t) {
+  if (t.viewerScore == null) return null;
+  const text = t.viewerScore.toFixed(1);
+  return h('span', { class: 'lm-tmdb-score', title: `Rated ${text} out of 10`, 'aria-label': `Rated ${text} out of 10` }, icon('star', { size: 13 }), h('span', null, text));
+}
+
 export function ageBadge(t) {
+  if (!t.ageRating) return null; // not known: a list of the full catalogue
   const advisory = t.ratingSource === 'advisory';
   return h('span', {
     class: 'lm-badge lm-badge--solid',
@@ -27,7 +35,7 @@ export function titleMeta(t, { extended = false } = {}) {
   const facts = titleFacts(t);
   const el = h('div', { class: 'lm-meta' });
   if (facts[0]) el.append(h('span', null, facts[0]));
-  el.append(ageBadge(t));
+  el.append(...[ageBadge(t), scoreBadge(t)].filter(Boolean));
   for (const f of facts.slice(1)) el.append(h('span', null, f));
   const q = qualityBadge(t);
   if (q) el.append(q);
@@ -62,7 +70,7 @@ function listButton(t, { size = 'sm', variant = 'glass', label = false } = {}) {
         return;
       }
       try {
-        const added = await toggleList(t.id);
+        const added = await toggleList(t.id, t);
         toast(added ? `Added “${t.title}” to My List` : `Removed “${t.title}” from My List`, { type: 'success', timeout: 2600 });
       } catch (err) {
         toastError(err);
@@ -93,6 +101,9 @@ bus.on('library:changed', () => {
 // cards stretch a little; uploaded artwork offers smaller copies through srcset.
 const CARD_SIZES = { poster: '(max-width: 640px) 40vw, 260px', landscape: '(max-width: 640px) 80vw, 420px' };
 
+/** The page of a title: its own, or its page in the full catalogue. */
+export const detailsHref = (t) => t.href || `#/title/${encodeURIComponent(t.id)}`;
+
 /** True when Lumina can actually stream the title (catalog-only titles never can). */
 export const canStream = (t) => t?.playable !== false && t?.availability !== 'catalog';
 
@@ -116,7 +127,7 @@ export function titleCard(t, o = {}) {
   const episodeName = o.episode && o.episode.name && o.episode.name !== `Episode ${o.episode.number}` ? ` “${o.episode.name}”` : '';
   const episodeLabel = o.episode ? `S${o.episode.seasonNumber}:E${o.episode.number}${episodeName}` : '';
   const streamable = canStream(t);
-  const href = landscape && streamable ? playHref(t, o.episode?.id) : `#/title/${encodeURIComponent(t.id)}`;
+  const href = landscape && streamable ? playHref(t, o.episode?.id) : detailsHref(t);
   const ariaLabel = landscape && streamable
     ? `${o.upNext ? 'Play next' : 'Resume'} ${t.title}${episodeLabel ? `, ${episodeLabel}` : ''}${o.durationS ? `, ${timeLeft(o.positionS, o.durationS)}` : ''}`
     : `${t.title}, ${[facts[0], kind, t.ageRating, t.quality, streamable ? null : notStreamingLabel(t).toLowerCase()].filter(Boolean).join(', ')}`;
@@ -127,7 +138,7 @@ export function titleCard(t, o = {}) {
     landscape
       ? artImg({ src: o.episode?.still || t.backdrop, srcset: o.episode?.still ? null : t.backdropSrcset, sizes: CARD_SIZES.landscape, title: t.title, kind: o.episode?.still ? 'still' : 'backdrop' })
       : artImg({ src: t.poster, srcset: t.posterSrcset, sizes: CARD_SIZES.poster, title: t.title, kind: 'poster' }),
-    h('div', { class: 'lm-card__badges' }, qualityBadge(t), t.availability !== 'catalog' ? null : h('span', { class: 'lm-badge', title: 'Listed for reference: not available to stream on Lumina' }, 'Info only')),
+    h('div', { class: 'lm-card__badges' }, qualityBadge(t), scoreBadge(t), t.availability !== 'catalog' ? null : h('span', { class: 'lm-badge', title: 'Listed for reference: not available to stream on Lumina' }, 'Info only')),
     landscape && streamable ? h('div', { class: 'lm-card__play-hint', 'aria-hidden': 'true' }, h('span', null, icon('play'))) : null,
     progress && progress > 0.01 && progress < 0.99 ? h('div', { class: 'lm-card__progress' }, h('div', { class: 'lm-progress', role: 'progressbar', 'aria-label': 'Watched', 'aria-valuenow': String(Math.round(progress * 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { style: { width: `${Math.round(progress * 100)}%` } }))) : null);
 
@@ -139,10 +150,10 @@ export function titleCard(t, o = {}) {
     o.reason ? h('div', { class: 'lm-card__genres' }, o.reason) : null,
     h('div', { class: 'lm-card__actions' },
       streamable ? button('', { variant: 'light', size: 'sm', icon: 'play', ariaLabel: `Play ${t.title}`, attrs: { title: 'Play' }, onClick: (e) => { e.preventDefault(); navigate(playHref(t, o.episode?.id).slice(1)); } }) : null,
-      linkButton('View Details', `#/title/${encodeURIComponent(t.id)}`, { variant: streamable ? 'glass' : 'light', size: 'sm', className: 'lm-card__details', attrs: { 'aria-label': `View details: ${t.title}` } }),
+      linkButton('View Details', detailsHref(t), { variant: streamable ? 'glass' : 'light', size: 'sm', className: 'lm-card__details', attrs: { 'aria-label': `View details: ${t.title}` } }),
       listButton(t)));
 
-  const card = h('article', { class: 'lm-card', 'data-variant': variant, 'data-title-id': t.id, style: tint ? { '--card-tint': tint } : undefined },
+  const card = h('article', { class: 'lm-card', 'data-variant': variant, 'data-title-id': t.id, 'data-catalog': t.item ? `${t.item.type}:${t.item.id}` : undefined, style: tint ? { '--card-tint': tint } : undefined },
     h('a', { class: 'lm-card__link', href, 'aria-label': ariaLabel }, art),
     overlay,
     h('button', { class: 'lm-card__info-touch', type: 'button', 'aria-label': `Quick view: ${t.title}`, onClick: () => quickView(t, o) }, icon('info')),
@@ -150,7 +161,7 @@ export function titleCard(t, o = {}) {
       h('span', { class: 'lm-card__title' }, t.title),
       landscape
         ? h('span', { class: 'lm-card__sub' }, [episodeLabel || (o.upNext ? 'Up next' : ''), o.durationS ? timeLeft(o.positionS, o.durationS) : ''].filter(Boolean).join(' · '))
-        : h('span', { class: 'lm-card__sub' }, [t.year, t.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · '), h('span', { class: 'lm-badge lm-badge--solid' }, t.ageRating))));
+        : h('span', { class: 'lm-card__sub' }, [t.year, t.item && t.genres.length ? t.genres.slice(0, 2).join(', ') : t.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · '), t.ageRating ? h('span', { class: 'lm-badge lm-badge--solid' }, t.ageRating) : null)));
   return card;
 }
 
@@ -174,6 +185,6 @@ export function quickView(t, o = {}) {
         ? button(o.progress ? 'Resume' : 'Play', { variant: 'primary', icon: 'play', onClick: () => { modal.close(); navigate(playHref(t, o.episode?.id).slice(1)); } })
         : h('span', { class: 'lm-badge' }, notStreamingLabel(t)),
       listButton(t, { size: undefined, variant: undefined, label: true }),
-      button('Details', { variant: 'ghost', icon: 'info', onClick: () => { modal.close(); navigate(`/title/${encodeURIComponent(t.id)}`); } })));
+      button('Details', { variant: 'ghost', icon: 'info', onClick: () => { modal.close(); navigate(detailsHref(t)); } })));
   modal = openModal({ title: t.title, content, sheet: true });
 }

@@ -38,14 +38,15 @@ Nothing is downloaded in bulk. A page of 20 is fetched when a visitor scrolls to
 - Entries in `data/library.json` always stay. They lead the Popular list, and a title that is in both places appears once, as your entry.
 - To give any other title a video, add it to `data/library.json` (`docs/CATALOG.md`) with its `videoSource`. From then on your entry, with its Play button, replaces the catalog one everywhere.
 - The front page only ever shows `data/library.json`.
-- Titles from the full catalog cannot be added to My List yet; add them to `data/library.json` first.
-- Profiles for kids or with a maturity limit see only your own titles, because the catalog's lists carry no age ratings.
+- My List takes any title. For catalog titles it keeps a small copy of their details, read again every month and never kept past six months.
+- Profiles for kids or with a maturity limit (Lumina server only) get catalog titles whose official US rating fits. The server checks each one; a title with no rating, or one that cannot be read, is held back.
 
 ## Terms
 
-- **Credit.** TMDB asks for its notice and its logo in an "About" or "Credits" section. The notice is in Settings → About & Credits; keep it. The logo is still missing there: download an approved one from themoviedb.org/about/logos-attribution.
-- **Commercial use.** The API is free for non-commercial projects. If the main purpose of Lumina is to earn money, you need a licence from TMDB first.
-- **Copies.** The service keeps answers for a day at most, and nothing is stored in this repository.
-- Posters belong to their rights holders, and none of this is a licence to stream a film.
+Read on 30 December 2026 at themoviedb.org/api-terms-of-use (dated 20 October 2023) and developer.themoviedb.org/docs/faq. This is a summary, not legal advice; read them yourself before you launch.
 
-Read the current terms at themoviedb.org/api-terms-of-use before you launch.
+- **Commercial use needs a written agreement with TMDB.** Its examples include charging for access to content, advertising, and using its data on a "destination" website. TMDB decides what counts. If Lumina will ever charge or show ads, or if you are unsure, ask TMDB first.
+- **Credit.** Its logo, a link and its notice are in Settings → About & Credits. The terms and the FAQ word the notice differently, so both are there. Do not remove them, recolour the logo or make it larger than Lumina's.
+- **Copies** may be kept for six months at most. The service keeps answers for a day.
+- **Not for AI.** The terms rule out using TMDB's data in connection with AI-based applications. Velvia Suggestions therefore only uses Lumina's own titles and never the full catalog. Keep it that way, and ask TMDB before you connect Velvia to an AI provider.
+- Posters belong to their rights holders, and none of this is a licence to stream a film.

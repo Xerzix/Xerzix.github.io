@@ -2,38 +2,16 @@
 // and as the fallback, a box to go to a page, and errors that keep what is already shown.
 // The titles come from a feed (js/core/catalog-feed.js), which joins and de-duplicates them.
 import { h, announce, newUid } from '../core/dom.js';
-import { icon } from './icons.js';
-import { artImg } from './artwork.js';
+import { catalogTitle } from '../core/catalog-title.js';
 import { titleCard } from './card.js';
 import { button, emptyState, errorState, loading } from './components.js';
 
 /** Scrolling pauses after this many pages in a row, so the footer can be reached. */
 const PAGES_PER_STRETCH = 10;
-const SIZES = '(max-width: 640px) 40vw, 260px';
 const count = (n) => n.toLocaleString('en-US');
 
-export const catalogHref = (item) => `#/catalog/${item.type}/${item.id}`;
-
-/** Viewers' score out of 10, e.g. "7.8", or null while nobody has voted. */
-export function scoreBadge(item) {
-  if (item?.rating == null) return null;
-  const text = item.rating.toFixed(1);
-  return h('span', { class: 'lm-tmdb-score', title: `Rated ${text} out of 10`, 'aria-label': `Rated ${text} out of 10` }, icon('star', { size: 13 }), h('span', null, text));
-}
-
-/** A card for a catalogue title that is not one of Lumina's own. */
-export function catalogCard(item) {
-  const kind = item.type === 'tv' ? 'Series' : 'Movie';
-  const facts = [item.year, item.genres?.length ? item.genres.slice(0, 2).join(', ') : kind].filter(Boolean);
-  return h('article', { class: 'lm-card lm-tmdb-card', 'data-variant': 'poster', 'data-catalog': `${item.type}:${item.id}` },
-    h('a', { class: 'lm-card__link', href: catalogHref(item), 'aria-label': [item.title, item.year, kind.toLowerCase(), item.rating != null ? `rated ${item.rating.toFixed(1)} out of 10` : null].filter(Boolean).join(', ') },
-      h('div', { class: 'lm-card__art' },
-        artImg({ src: item.poster?.src, srcset: item.poster?.srcset, sizes: SIZES, title: item.title, kind: 'poster' }),
-        h('div', { class: 'lm-card__badges' }, scoreBadge(item)))),
-    h('div', { class: 'lm-card__caption' },
-      h('span', { class: 'lm-card__title' }, item.title),
-      h('span', { class: 'lm-card__sub' }, facts.join(' · '))));
-}
+/** A card for a catalogue title, the same as any other card on Lumina. */
+export const catalogCard = (item) => titleCard(catalogTitle(item));
 
 const card = (entry) => h('li', null, entry.own ? titleCard(entry.own) : catalogCard(entry.item));
 
@@ -71,6 +49,7 @@ export function feedGrid({ feed, signal, noun = ['title', 'titles'], empty, onLo
       const whole = feed.firstPage === 1 && feed.totalResults <= feed.reachable;
       status.textContent = whole ? `Showing all ${count(drawn)} ${drawn === 1 ? noun[0] : noun[1]}` : `That’s the end of this list · page ${count(feed.page)} of ${count(feed.totalPages)}`;
     }
+    else if (!drawn) status.textContent = `Nothing suitable yet. Choose “Load more” to keep looking.`;
     else if (feed.filtered) status.textContent = `Showing ${count(drawn)} ${drawn === 1 ? noun[0] : noun[1]} so far`;
     else status.textContent = `Showing ${count(drawn)} of ${count(Math.max(feed.reachable, own))} ${noun[1]}${feed.page > 0 && feed.totalPages > 1 ? ` · page ${count(feed.page)} of ${count(feed.totalPages)}` : ''}`;
     more.hidden = feed.done;

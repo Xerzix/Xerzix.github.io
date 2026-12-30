@@ -44,7 +44,7 @@ TMDB_API_TOKEN=<your long "API Read Access Token">       # v4 token (starts with
 
 Restart the server after changing `.env`. Only the server talks to TMDB (`/api/tmdb/*`, see `docs/API.md`); the browser receives titles and public image URLs, never the credential. Responses are cached in memory (lists 10 minutes, details and genres for hours). Without a credential, Explore says it is not set up; if TMDB is down or rate-limits, it says so with **Try again**, and Lumina's own catalogue keeps working. In Preview mode (GitHub Pages) Explore explains that it needs the server.
 
-**Attribution.** Explore pages and Settings → About & Credits (linked from every footer) carry TMDB's required notice (“This product uses the TMDB API but is not endorsed or certified by TMDB”) and a link to TMDB. To show TMDB's official logo in that credit, save it from https://www.themoviedb.org/about/logos-attribution as `assets/brand/tmdb-logo.svg`; until then the credit shows the name “TMDB” in text. TMDB titles are for discovery: they are never playable unless they are also in Lumina's own catalogue with authorised media.
+**Attribution.** Explore pages and Settings → About & Credits (linked from every footer) carry TMDB's required notice (“This product uses the TMDB API but is not endorsed or certified by TMDB”) and a link to TMDB. TMDB's official logo is in `assets/brand/tmdb-logo.svg`. TMDB titles are for discovery: they are never playable unless they are also in Lumina's own catalogue with authorised media.
 
 ## Real artwork (TMDB)
 
@@ -130,7 +130,7 @@ SQLite through `node:sqlite`, stored in `var/lumina.db`, with WAL mode and forei
 - Admin dashboard: notifications (including follows of series, genres and creators), curated genres and editorial collections, artwork sync, and draft legal pages.
 - Delivery: Brotli/gzip for text assets and API JSON, a preloaded module graph and a single variable UI font (`docs/STREAMING.md` §4).
 
-**Tests:** `npm test` runs 398 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 100 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
+**Tests:** `npm test` runs 407 unit and server tests. The ffmpeg integration tests among them are skipped unless ffmpeg is installed (or `FFMPEG_PATH` is set). `npm run test:e2e` runs 103 browser tests in Chromium. TMDB is replaced by a local fake in both suites, so live TMDB calls are verified by running Lumina with a real key. GitHub Actions runs both on every pull request and on pushes to `main` (`.github/workflows/test.yml`).
 
 **Known gaps**
 - **Phone page load is closer but still misses its target.** Emulated mid-range phone LCP went from about 6 s to about 3 s, against a 2.5 s target, and stays there with 5,000 titles in the catalog. The hero backdrop is the remaining cost; the options are in `docs/STREAMING.md` §4.

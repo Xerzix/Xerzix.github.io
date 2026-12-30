@@ -73,7 +73,7 @@ export function createFeed({ fetchPage, own = [], match = () => null, place = 'f
   const waiting = place === 'first' || place === 'newest' || place === 'oldest' ? [...own] : [];
   if (place === 'newest') waiting.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
   if (place === 'oldest') waiting.sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
-  const feed = { items: [], firstPage: startPage, page: startPage - 1, totalPages: startPage, totalResults: 0, reach: null, started: false, done: false };
+  const feed = { items: [], filtered: !!accept, firstPage: startPage, page: startPage - 1, totalPages: startPage, totalResults: 0, reach: null, started: false, done: false };
 
   const emit = (list, entry, key) => {
     if (seen.has(key)) return;
@@ -99,6 +99,7 @@ export function createFeed({ fetchPage, own = [], match = () => null, place = 'f
       feed.started = true;
       feed.totalPages = data.totalPages;
       feed.totalResults = data.totalResults;
+      feed.filtered ||= !!data.filtered;
       feed.reach = data.reach ?? null;
       const fresh = [];
       for (const item of data.items) {
@@ -128,5 +129,5 @@ export function alternate(a, b) {
   const items = [];
   for (let i = 0; i < Math.max(a.items.length, b.items.length); i++) items.push(...[a.items[i], b.items[i]].filter(Boolean));
   const reach = (x) => x.reach ?? Math.min(x.totalResults, x.totalPages * PAGE);
-  return { page: Math.max(a.page, b.page), totalPages: Math.max(a.totalPages, b.totalPages), totalResults: a.totalResults + b.totalResults, reach: reach(a) + reach(b), items };
+  return { page: Math.max(a.page, b.page), totalPages: Math.max(a.totalPages, b.totalPages), totalResults: a.totalResults + b.totalResults, filtered: a.filtered || b.filtered, reach: reach(a) + reach(b), items };
 }

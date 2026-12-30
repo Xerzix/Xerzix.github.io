@@ -1017,7 +1017,10 @@ function aboutSection() {
           h('p', null, `Version ${VERSION}${session.isServer ? '' : ' · Your list and preferences are kept on this device'}`)),
         replay)),
     group('Credits', null,
-      h('p', { class: 'lm-muted lm-small' }, 'Movie and TV posters, backdrops and title information are provided by ', h('a', { class: 'lm-link', href: 'https://www.themoviedb.org/', target: '_blank', rel: 'noopener noreferrer' }, 'The Movie Database (TMDB)'), '. This product uses the TMDB API but is not endorsed or certified by TMDB. Posters and stills belong to their respective rights holders.'),
+      // Logo, link and both notices are asked for by TMDB's API terms and FAQ. Do not remove them.
+      h('a', { class: 'lm-about__credit', href: 'https://www.themoviedb.org/', target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'The Movie Database (TMDB), opens in a new tab' },
+        h('img', { src: 'assets/brand/tmdb-logo.svg', alt: 'TMDB', width: 166, height: 12, loading: 'lazy' })),
+      h('p', { class: 'lm-muted lm-small' }, 'Movie and TV posters, backdrops, ratings and title information are provided by ', h('a', { class: 'lm-link', href: 'https://www.themoviedb.org/', target: '_blank', rel: 'noopener noreferrer' }, 'The Movie Database (TMDB)'), '. This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Posters and stills belong to their respective rights holders.'),
       h('p', { class: 'lm-muted lm-small', style: { marginTop: 'var(--lm-space-3)' } }, 'Open films courtesy of the Blender Foundation under Creative Commons licences — each title lists its attribution. Lumina Originals’ key art comes from the films themselves.')),
     group('Good to know', null,
       h('ul', { class: 'lm-link-list', role: 'list' },

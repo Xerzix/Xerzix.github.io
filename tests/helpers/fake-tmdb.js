@@ -26,16 +26,21 @@ function build(kind, total) {
     poster_path: file(t.poster), backdrop_path: file(t.backdrop), popularity: 5000 - i * 7, vote_average: 8.5 - i / 50, vote_count: 9000, genre_ids: [18],
   }));
   const rest = Array.from({ length: total - known.length }, (_, i) => shape(i + 1, `${movie ? 'Film' : 'Show'} ${i + 1}`, `${1930 + (i * 7) % 99}-${two(1 + (i % 12))}-${two(1 + (i % 28))}`, {
-    popularity: 4990 - i / 10, vote_average: ((i * 13) % 100) / 10, vote_count: (i * 17) % 1000, genre_ids: [genres[i % genres.length].id, genres[(i * 3 + 1) % genres.length].id],
+    popularity: 4990 - i / 10, vote_average: ((i * 13) % 100) / 10, vote_count: (i * 17) % 1000, genre_ids: [genres[i % genres.length].id, genres[Math.floor(i / genres.length) % genres.length].id],
   }));
   return [...known, ...rest];
 }
+/** US ratings by id: some suit children, some do not, and every fifth title has none. */
+const MOVIE_RATINGS = ['G', 'PG', 'R', null, 'PG-13'];
+const TV_RATINGS = ['TV-Y', 'TV-PG', 'TV-MA', null, 'TV-14'];
+export const ratingOf = (kind, id) => (kind === 'movie' ? MOVIE_RATINGS : TV_RATINGS)[id % 5];
+const ORDER = ['NR', 'G', 'PG', 'PG-13', 'R', 'NC-17'];
 const data = { movie: build('movie', FILMS), tv: build('tv', SHOWS) };
 
 const sorted = new Map();
 
 export const calls = [];
-export const control = { mode: 'ok' }; // ok | down | busy-once
+export const control = { mode: 'ok', noRatings: false }; // ok | down | busy-once
 
 const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 function paged(list, page) {
@@ -63,7 +68,8 @@ export async function fakeTmdb(target, init = {}) {
     const param = m[1] === 'movie' ? 'primary_release_date' : 'first_air_date';
     const question = new URLSearchParams([...q].filter(([k]) => k !== 'page')).toString() + m[1];
     if (sorted.has(question)) return paged(sorted.get(question), page);
-    let list = data[m[1]].filter((t) => (!q.get('with_genres') || t.genre_ids.includes(Number(q.get('with_genres'))))
+    let list = data[m[1]].filter((t) => (!q.get('with_genres') || q.get('with_genres').split('|').some((g) => t.genre_ids.includes(Number(g))))
+      && (!q.get('certification.lte') || (ORDER.indexOf(ratingOf('movie', t.id) || 'NR') >= ORDER.indexOf(q.get('certification.gte')) && ORDER.indexOf(ratingOf('movie', t.id) || 'NR') <= ORDER.indexOf(q.get('certification.lte'))))
       && (!q.get(`${param}.gte`) || t[field] >= q.get(`${param}.gte`))
       && (!q.get(`${param}.lte`) || t[field] <= q.get(`${param}.lte`))
       && t.vote_count >= Number(q.get('vote_count.gte') || 0));
@@ -82,6 +88,14 @@ export async function fakeTmdb(target, init = {}) {
   if ((m = /^\/tv\/(\d+)\/season\/(\d+)$/.exec(p))) {
     return reply(200, { season_number: Number(m[2]), name: `Season ${m[2]}`, air_date: '2001-01-01', episodes: Array.from({ length: 8 }, (_, i) => ({ episode_number: i + 1, name: `Part ${i + 1} of season ${m[2]}`, overview: 'An episode.', air_date: '2001-01-02', runtime: 45, still_path: null })) });
   }
+  if ((m = /^\/(movie|tv)\/(\d+)\/(release_dates|content_ratings)$/.exec(p))) {
+    if (control.noRatings) return reply(500, {});
+    const code = ratingOf(m[1], Number(m[2]));
+    return reply(200, { results: m[1] === 'movie'
+      // A film often has a second, unrated release; and other countries rate it differently.
+      ? [{ iso_3166_1: 'DE', release_dates: [{ certification: '0' }] }, { iso_3166_1: 'US', release_dates: [{ type: 1, certification: '' }, ...(code ? [{ type: 3, certification: code }, { type: 5, certification: 'NR' }] : [])] }]
+      : [{ iso_3166_1: 'GB', rating: 'U' }, ...(code ? [{ iso_3166_1: 'US', rating: code }] : [])] });
+  }
   if ((m = /^\/(movie|tv)\/(\d+)$/.exec(p))) {
     const t = data[m[1]].find((x) => x.id === Number(m[2]));
     if (!t) return reply(404, {});
@@ -90,4 +104,16 @@ export async function fakeTmdb(target, init = {}) {
       ...(m[1] === 'tv' ? { number_of_seasons: 2, number_of_episodes: 16, seasons: [1, 2].map((n) => ({ season_number: n, name: `Season ${n}`, episode_count: 8, air_date: '2001-01-01' })) } : { runtime: 101 }) });
   }
   return reply(404, {});
+}
+
+/** The same over HTTP, for tests of the Lumina server. */
+export async function startFakeTmdb() {
+  const { createServer } = await import('node:http');
+  const server = createServer(async (req, res) => {
+    const r = await fakeTmdb(`http://tmdb.test${req.url}`, { headers: { Authorization: req.headers.authorization || '' } });
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(await r.text());
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { base: `http://127.0.0.1:${server.address().port}/3`, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
 }

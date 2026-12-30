@@ -11,6 +11,7 @@ import { composeFrontPage } from '../core/front-page.js';
 import { libraryTitles } from '../core/library.js';
 import { readLibrary } from '../core/library-stream.js';
 import { bus } from '../core/bus.js';
+import { catalogTitle, KEEP_AT_MOST_MS, parseCatalogId, REFRESH_AFTER_MS, savedItem } from '../core/catalog-title.js';
 import { store } from '../core/storage.js';
 
 const DEFAULT_PREFS = {
@@ -134,6 +135,23 @@ function buildBackend(snapshot, library) {
     if (!t) throw new ApiError(404, 'NOT_FOUND', 'That title is not in the Lumina catalog.');
     return t;
   };
+  const fromCatalog = async ({ type, id }) => (await import('./remote-catalog.js')).remoteCatalog.details(type, id);
+  /** A saved catalogue title, read again when it is a month old; never shown past six months. */
+  async function freshItem(titleId, item, savedAt) {
+    const age = Date.now() - Date.parse(savedAt || 0);
+    if (item && age < REFRESH_AFTER_MS) return item;
+    let next = null;
+    try {
+      next = savedItem(await fromCatalog(parseCatalogId(titleId)));
+    } catch {
+      if (item && age < KEEP_AT_MOST_MS) return item;
+    }
+    const l = lib();
+    const entry = l.watchlist.find((w) => w.titleId === titleId);
+    if (entry) Object.assign(entry, { item: next, savedAt: next ? now() : null });
+    saveLib(l);
+    return next;
+  }
   const allEpisodes = (t) => (t.seasons || []).flatMap((s) => s.episodes);
   const mediaFor = (titleId, episodeId, role = 'main') => Object.values(media).find((m) => m.titleId === titleId && m.role === role && (role !== 'main' || (episodeId ? m.episodeId === episodeId : !m.episodeId)));
   const progressKey = (titleId, episodeId) => `${titleId}::${episodeId || ''}`;
@@ -260,13 +278,24 @@ function buildBackend(snapshot, library) {
         for (const p of Object.values(l.progress).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) progress[p.titleId] ??= { ...p, episode: null };
         return { watchlistIds: [...l.watchlist].sort((a, b) => a.sortOrder - b.sortOrder).map((w) => w.titleId), progress, ratings: {} };
       },
-      watchlist: async () => ({ items: [...lib().watchlist].sort((a, b) => a.sortOrder - b.sortOrder).filter((w) => byId.has(w.titleId)).map((w) => ({ ...w, title: byId.get(w.titleId) })) }),
-      addToList: async (titleId) => {
-        requireTitle(titleId);
+      watchlist: async () => {
+        const items = await Promise.all([...lib().watchlist].sort((a, b) => a.sortOrder - b.sortOrder).map(async ({ item, savedAt, ...w }) => {
+          if (byId.has(w.titleId)) return { ...w, title: byId.get(w.titleId) };
+          if (!parseCatalogId(w.titleId)) return null;
+          const fresh = await freshItem(w.titleId, item, savedAt);
+          return fresh && { ...w, title: catalogTitle(fresh) };
+        }));
+        return { items: items.filter(Boolean) };
+      },
+      addToList: async (titleId, title) => {
+        // A title of the full catalogue is saved with a small copy of its details.
+        const ref = byId.has(titleId) ? null : parseCatalogId(titleId);
+        if (!ref) requireTitle(titleId);
+        const extra = ref ? { item: savedItem(title?.item || await fromCatalog(ref)), savedAt: now() } : {};
         const l = lib();
         if (!l.watchlist.some((w) => w.titleId === titleId)) {
           const min = Math.min(0, ...l.watchlist.map((w) => w.sortOrder));
-          l.watchlist.push({ titleId, addedAt: now(), sortOrder: min - 1 });
+          l.watchlist.push({ titleId, addedAt: now(), sortOrder: min - 1, ...extra });
         }
         saveLib(l);
         return { ok: true };

@@ -293,8 +293,8 @@ export class TmdbCatalog {
   }
 
   /** One page of a Movies or TV Shows list, with any genre, years and sort. */
-  browse(query) {
-    return this.page(`/discover/${query.type}`, browseParams(query), TTL.list, query.type);
+  browse(query, extra = {}) {
+    return this.page(`/discover/${query.type}`, { ...extra, ...browseParams(query) }, TTL.list, query.type);
   }
 
   search({ q, type = 'multi', page = 1 }) {

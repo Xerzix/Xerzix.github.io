@@ -3,12 +3,16 @@ import { api } from '../api/client.js';
 import { session } from './session.js';
 import { ownMatcher } from './catalog-feed.js';
 
+/** A kids profile, or any profile with a maturity limit. */
+export const isLimitedProfile = () => !!session.profile?.isKids || (session.profile?.maxAge ?? null) !== null;
+
 /**
- * True when the Movies, TV Shows and Search pages can show the full catalogue. Never for a kids
- * or maturity-limited profile: its lists carry no age rating, so nothing could be held back.
+ * True when the Movies, TV Shows and Search pages can show the full catalogue. For a kids or
+ * maturity-limited profile only the server can hold titles back (server/services/catalog-guard.js),
+ * so without it such a profile keeps to Lumina's own titles.
  */
 export async function hasFullCatalog() {
-  if (session.profile?.isKids || (session.profile?.maxAge ?? null) !== null) return false;
+  if (isLimitedProfile() && !session.isServer) return false;
   try {
     return !!(await api.tmdb.status()).configured;
   } catch {

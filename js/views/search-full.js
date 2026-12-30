@@ -3,7 +3,7 @@
 import { h, newUid } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { alternate, createFeed, findGenre } from '../core/catalog-feed.js';
-import { canSearchFull, ownTitles } from '../core/full-catalog.js';
+import { canSearchFull, isLimitedProfile, ownTitles } from '../core/full-catalog.js';
 import { feedGrid } from '../ui/feed-grid.js';
 import { emptyState, linkButton, sectionHead } from '../ui/components.js';
 
@@ -33,8 +33,7 @@ export async function fullResults({ q, filters, sort, found, signal }) {
     fetchPage = async (page) => (await Promise.all(lists.map(([k, genre]) => api.tmdb.browse(k, { genre, from, to, sort: SORT[sort] || 'popular', page })))).reduce(alternate);
   }
 
-  const feed = createFeed({ fetchPage, match, accept, place: 'skip', atLeast: accept ? 12 : 1 });
-  feed.filtered = !!accept;
+  const feed = createFeed({ fetchPage, match, accept, place: 'skip', atLeast: accept || isLimitedProfile() ? 12 : 1 });
   const id = newUid('beyond');
   return h('section', { class: 'lm-srch__more', 'aria-labelledby': id },
     sectionHead(found ? 'More titles' : 'Titles', { id, subtitle: found ? 'Coming soon to Lumina' : undefined }),

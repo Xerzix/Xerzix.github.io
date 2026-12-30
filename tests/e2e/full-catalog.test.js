@@ -3,8 +3,9 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../../workers/catalog/index.js';
-import { calls, control, fakeTmdb, library, TOKEN } from '../helpers/fake-tmdb.js';
-import { startBrowser, startStaticServer, newPage } from './helpers.js';
+import { calls, control, fakeTmdb, library, ratingOf, startFakeTmdb, TOKEN } from '../helpers/fake-tmdb.js';
+import { config } from '../../server/config.js';
+import { gotoView, newPage, sessionCookie, startApp, startBrowser, startStaticServer } from './helpers.js';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const SERVICE = 'https://catalog.test';
@@ -68,7 +69,7 @@ test('Movies: Lumina’s titles first, then page after page as you scroll', asyn
   const card = page.locator('.lm-feed [data-catalog="movie:9"]');
   assert.match(await card.locator('.lm-card__title').textContent(), /^Film \d+$/);
   assert.match(await card.locator('.lm-card__sub').textContent(), /^\d{4} · [A-Z]/);
-  assert.match(await card.locator('.lm-tmdb-score').textContent(), /^\d+\.\d$/);
+  assert.match(await card.locator('.lm-card__badges .lm-tmdb-score').textContent(), /^\d+\.\d$/);
   assert.deepEqual(page.errors, []);
   await page.context().close();
 });
@@ -141,7 +142,7 @@ test('TV Shows: a series page keeps its seasons and episodes together', async ()
   const page = await open('/tv');
   await atLeast(page, shows.length + 1);
   for (const t of shows) assert.equal(await page.locator(`.lm-feed [data-title-id="${t.id}"]`).count(), 1, t.id);
-  await page.locator('.lm-feed [data-catalog] .lm-card__link').first().click();
+  await page.locator('.lm-feed [data-catalog] .lm-card__link').first().press('Enter');
   await page.waitForSelector('.lm-episode');
   assert.match(await page.locator('.lm-detail__title').textContent(), /^Show \d+$/);
   assert.match(await page.locator('.lm-detail__hero .lm-meta').textContent(), /2 seasons/);
@@ -166,7 +167,7 @@ test('Back returns to the same place in the list', async () => {
   await link.scrollIntoViewIfNeeded();
   const href = await link.getAttribute('href');
   const n = await cards(page).count();
-  await link.click();
+  await link.press('Enter');
   await page.waitForSelector('.lm-tmdb-detail');
   await page.goBack();
   await atLeast(page, n);
@@ -226,7 +227,7 @@ test('when the catalogue cannot be reached, Lumina’s titles stay and Load more
   control.mode = 'down';
   const page = await open('/movies');
   await page.waitForSelector('text=We couldn’t load more titles.');
-  assert.equal(await cards(page).count(), await page.locator('.lm-feed [data-title-id]').count());
+  assert.equal(await cards(page).count(), await page.locator('.lm-feed .lm-card:not([data-catalog])').count());
   assert.ok(await cards(page).count() >= movies.length);
   control.mode = 'ok';
   await page.getByRole('button', { name: 'Load more' }).click();
@@ -253,6 +254,87 @@ test('a catalogue address of one of Lumina’s own titles opens Lumina’s page'
   await page.waitForSelector(`.lm-detail__title:has-text("${movies[0].title}")`);
   assert.match(page.url(), new RegExp(`#/title/${movies[0].id}$`));
   await page.context().close();
+});
+
+test('My List keeps a title from the full catalogue, with its poster, on this device', async () => {
+  const page = await open('/movies');
+  await page.waitForSelector('[data-catalog="movie:9"]');
+  await page.locator('[data-catalog="movie:9"]').hover();
+  await page.getByRole('button', { name: 'Add Film 9 to My List' }).click();
+  await page.waitForSelector('text=Added “Film 9” to My List');
+  await page.goto(`${stat.base}/#/catalog/tv/40`);
+  await page.getByRole('button', { name: 'Add Show 40 to My List' }).click();
+  await page.goto(`${stat.base}/#/title/interstellar`);
+  await page.locator('.lm-detail [data-list-toggle="interstellar"]').first().click();
+  await page.goto(`${stat.base}/#/my-list`);
+  await page.waitForSelector('.lm-lib__grid [data-catalog]');
+  const titles = () => page.locator('.lm-lib__grid .lm-card__title').allTextContents();
+  assert.deepEqual(await titles(), ['Interstellar', 'Show 40', 'Film 9']);
+  // Reloading asks the catalogue for nothing: the details were saved.
+  calls.length = 0;
+  await page.reload();
+  await page.waitForSelector('.lm-lib__grid [data-catalog]');
+  assert.equal(calls.length, 0);
+  assert.match(await page.locator('.lm-lib__grid [data-catalog="movie:9"] img').getAttribute('src'), /p-movie-9\.jpg$/);
+  await page.getByRole('button', { name: 'Remove Film 9 from My List' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.lm-lib__grid .lm-card').length === 2);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.lm-lib__grid .lm-card').length === 3);
+  assert.deepEqual(await titles(), ['Interstellar', 'Show 40', 'Film 9']);
+  await page.locator('.lm-lib__grid [data-catalog="movie:9"] .lm-card__link').press('Enter');
+  await page.waitForSelector('.lm-detail__title:has-text("Film 9")');
+  // An address in the form of Lumina's own titles still finds it.
+  await page.goto(`${stat.base}/#/title/catalog-tv-40`);
+  await page.waitForSelector('.lm-detail__title:has-text("Show 40")');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('About & Credits shows the data provider’s logo, link and notices', async () => {
+  const page = await open('/settings/about');
+  const logo = page.locator('.lm-about__credit img');
+  await logo.waitFor();
+  assert.ok(await logo.evaluate((i) => i.decode().then(() => i.naturalWidth > 0)), 'the logo file loads');
+  assert.equal(await page.locator('.lm-about__credit').getAttribute('href'), 'https://www.themoviedb.org/');
+  const text = await page.locator('main').textContent();
+  assert.match(text, /This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB\./);
+  assert.match(text, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
+  await page.context().close();
+});
+
+test('a kids profile on the Lumina server only ever sees titles rated for it', async () => {
+  const fake = await startFakeTmdb();
+  const app = await startApp();
+  const saved = { ...config.tmdb };
+  Object.assign(config.tmdb, { token: TOKEN, apiKey: '', apiBase: fake.base });
+  try {
+    const child = await app.userClient({ maxAge: 7, displayName: 'Mika' });
+    const page = await newPage(browser, { base: app.base, cookies: [sessionCookie(child)] });
+    await page.route('https://image.tmdb.org/**', (r) => r.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const allowed = { movie: ['G'], tv: ['TV-Y'] };
+    const check = async (min) => {
+      await page.waitForFunction((n) => document.querySelectorAll('.lm-feed [data-catalog]').length >= n, min);
+      for (const key of await page.$$eval('[data-catalog]', (els) => els.map((e) => e.dataset.catalog))) {
+        const [type, id] = key.split(':');
+        assert.ok(allowed[type].includes(ratingOf(type, Number(id))), key);
+      }
+    };
+    await gotoView(page, `${app.base}/#/movies`, 'browse');
+    await check(12);
+    assert.match(await page.locator('.lm-disc-head__sub').textContent(), /Movies rated for Mika/);
+    assert.equal(await page.locator('.lm-feed [data-catalog] .lm-badge--solid').first().textContent(), 'G');
+    await gotoView(page, `${app.base}/#/tv`, 'browse');
+    await check(12);
+    await gotoView(page, `${app.base}/#/search?q=film`, 'search');
+    await check(5);
+    await gotoView(page, `${app.base}/#/catalog/movie/902`, 'title');
+    await page.waitForSelector('text=Not available on this profile');
+    await page.context().close();
+  } finally {
+    Object.assign(config.tmdb, saved);
+    await app.close();
+    await fake.close();
+  }
 });
 
 test('without a catalog service everything works as before', async () => {
