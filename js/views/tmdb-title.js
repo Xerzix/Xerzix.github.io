@@ -16,7 +16,7 @@ import { emptyState, errorState, linkButton, loading, sectionHead } from '../ui/
 import { carousel } from '../ui/carousel.js';
 import { catalogTitle } from '../core/catalog-title.js';
 import { listButton, playHref, scoreBadge } from '../ui/card.js';
-import { episodesOf, LICENCES, providerName, providerPage, rightsNote, sourceOf } from '../core/free-sources.js';
+import { episodesOf, hostName, LICENCES, providerName, providerPage, rightsNote, sourceOf } from '../core/free-sources.js';
 import { catalogCard } from '../ui/feed-grid.js';
 import { hasFullCatalog, ownTitles } from '../core/full-catalog.js';
 import { ratingBadge, releaseDate, tmdbCredit, tmdbError, tmdbRow, typeLabel } from '../ui/tmdb.js';
@@ -36,6 +36,10 @@ function playButton(title) {
 
 /** "Ready to watch, free, …", with how much of a series that is. */
 function readyNote(t, source) {
+  if (source.basis === 'embed') {
+    const host = hostName(source.providers?.[0]);
+    return t.type !== 'tv' ? `Ready to watch through ${host}, a third-party player.` : `Every episode is available through ${host}, a third-party player.`;
+  }
   const from = `free, from ${source.provider === 'internet-archive' ? 'the ' : ''}${providerName(source)}.`;
   if (t.type !== 'tv') return `Ready to watch, ${from}`;
   const n = episodesOf(source).length;
@@ -102,7 +106,8 @@ function episodesSection(t, { signal }, source) {
   const body = h('div', null, list);
   const meta = h('p', { class: 'lm-muted lm-small lm-episodes__season-meta' });
   const title = catalogTitle(t, source);
-  const ready = new Map((source ? episodesOf(source) : []).map((e) => [e.id, e]));
+  const embed = source?.basis === 'embed';
+  const ready = new Map((source && !embed ? episodesOf(source) : []).map((e) => [e.id, e]));
   const last = source ? library.progressFor(title.id)?.episodeId : null;
   const wantedSeason = (ready.get(last) || ready.values().next().value)?.season ?? 1;
   let current = (t.seasons.find((s) => s.number === wantedSeason) || t.seasons[0]).number;
@@ -116,14 +121,14 @@ function episodesSection(t, { signal }, source) {
       const { episodes } = await api.tmdb.season(t.id, wanted, { signal });
       if (wanted !== current || signal.aborted) return;
       list.replaceChildren(...episodes.map((e) => {
-        const plays = ready.get(`s${wanted}e${e.number}`);
+        const plays = embed ? { id: `s${wanted}e${e.number}` } : ready.get(`s${wanted}e${e.number}`);
         const about = [
           h('div', { class: 'lm-episode__still' },
             artImg({ src: e.still || t.backdrop?.src, srcset: e.still ? null : t.backdrop?.srcset, sizes: '(max-width: 640px) 40vw, 240px', title: t.title, kind: e.still ? 'still' : 'backdrop' }),
             plays ? h('span', { class: 'lm-episode__play', 'aria-hidden': 'true' }, icon('play')) : null),
           h('div', { class: 'lm-episode__text' },
             h('div', { class: 'lm-episode__top' }, h('h3', { class: 'lm-episode__name' }, `${e.number}. ${e.name}`)),
-            h('p', { class: 'lm-episode__meta' }, [e.runtimeMin ? runtime(e.runtimeMin) : null, e.airDate ? date(`${e.airDate}T12:00:00`) : null, ready.size && !plays ? 'No video yet' : null].filter(Boolean).join(' · ')),
+            h('p', { class: 'lm-episode__meta' }, [e.runtimeMin ? runtime(e.runtimeMin) : null, e.airDate ? date(`${e.airDate}T12:00:00`) : null, !embed && ready.size && !plays ? 'No video yet' : null].filter(Boolean).join(' · ')),
             e.overview ? h('p', { class: 'lm-episode__synopsis' }, e.overview) : null)];
         return h('li', { class: 'lm-episode' }, plays
           ? h('a', { class: 'lm-episode__link', href: playHref(title, plays.id), 'aria-label': `Play episode ${e.number}, ${e.name}` }, ...about)
@@ -173,7 +178,10 @@ function detailsSection(t, { ours, source }) {
   add('Original language', t.originalLanguage ? languageName(t.originalLanguage) : null);
   if (t.countries?.length) add(t.countries.length > 1 ? 'Countries' : 'Country', t.countries.map((c) => countryName(c)).join(', '));
   if (t.spokenLanguages?.length) add('Spoken languages', t.spokenLanguages.join(', '));
-  if (source) {
+  if (source && source.basis === 'embed') {
+    add('Video', `Plays through ${hostName(source.providers?.[0])} (third-party embed player). Lumina keeps no copy.`);
+    add('Rights', rightsNote(source));
+  } else if (source) {
     const file = source.videos ? source.videos[0] : source;
     add('Video', `Plays from ${file.provider === 'internet-archive' ? 'the ' : ''}`, externalLink(providerName(file), providerPage(file)), '. Lumina keeps no copy.');
     add('Rights', rightsNote(source), source.licence ? [' ', externalLink('Licence', LICENCES[source.licence.name]), ' · ', externalLink('Released by', source.licence.evidence)] : null);

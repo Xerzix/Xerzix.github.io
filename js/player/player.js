@@ -23,6 +23,9 @@ import { Telemetry, ProgressSaver } from './telemetry.js';
 import { PlayerMenu, SeekBar, iconButton, playerDialog, playerIcon } from './ui.js';
 import * as H from './helpers.js';
 import { artImg } from '../ui/artwork.js';
+import { EmbedController } from './embed.js';
+import { embedReports, hostName } from '../core/free-sources.js';
+import { HOSTS } from '../core/embed-providers.js';
 
 const HIDE_AFTER_MS = 3000;
 const SAVE_EVERY_MS = 10_000;
@@ -57,6 +60,8 @@ export class LuminaPlayer {
     this.party = o.party || null;
     this.playback = null;
     this.engine = null;
+    this.embed = null;
+    this.embedTime = 0;
     this.sources = [];
     this.sourceIndex = 0;
     this.loadSeq = 0;
@@ -102,6 +107,8 @@ export class LuminaPlayer {
   build() {
     const v = h('video', { class: 'lm-player__video', playsinline: true, 'webkit-playsinline': true, preload: 'auto', 'aria-label': 'Video' });
     this.video = v;
+    // The embed players draw in their own iframe, above the video element and below the chrome.
+    this.embedHost = h('div', { class: 'lm-player__embed', hidden: true });
     this.subsEl = h('div', { class: 'lm-subs', 'aria-hidden': 'true' });
     this.surface = h('div', { class: 'lm-player__surface', 'aria-hidden': 'true' });
     this.curtain = h('div', { class: 'lm-player__curtain', 'aria-hidden': 'true' });
@@ -176,7 +183,7 @@ export class LuminaPlayer {
       role: 'region',
       'aria-label': 'Video player',
     },
-    v, this.subsEl, this.surface, this.curtain, this.loader, this.stallEl, this.flashEl, this.rippleL, this.rippleR,
+    v, this.embedHost, this.subsEl, this.surface, this.curtain, this.loader, this.stallEl, this.flashEl, this.rippleL, this.rippleR,
     this.top, this.center, this.resumeChip, this.chips, this.bottom, this.endEl, this.statsEl, this.errorEl, this.menuHost, this.osd, this.live);
 
     this.subs = new SubtitleManager(v, this.subsEl, {
@@ -349,6 +356,7 @@ export class LuminaPlayer {
       this.finishMedia({ reason: 'switch' });
       this.curtain.classList.remove('is-open');
     }
+    this.teardownEmbed();
     this.teardownEngine();
     this.hideOverlays();
     this.resetMediaState();
@@ -378,6 +386,7 @@ export class LuminaPlayer {
     this.setBuffering(true);
     this.setupMediaSession();
     this.o.onMediaChange?.(playback);
+    if (media.kind === 'embed') { this.startEmbed(media, startPosition, seq); return; }
     try {
       await this.startSource(0, startPosition, seq);
     } catch (err) {
@@ -429,6 +438,115 @@ export class LuminaPlayer {
     this.engine = null;
     e.destroy();
     e.detachMedia?.();
+  }
+
+  // ───────────────────────────── Embed players ─────────────────────────────
+  /**
+   * Plays a title through the third-party embed hosts listed in media.players, in order.
+   * Each host that fails (or that the viewer reported broken here) is skipped for the next.
+   * When the list is done: the licensed fallback (media.fallbacks — Archive or Commons), and
+   * if that is empty too, a clear "not available yet" message. Never a blank player.
+   */
+  startEmbed(media, position, seq = this.loadSeq) {
+    this.teardownEmbed();
+    this.teardownEngine();
+    this.video.removeAttribute('src');
+    this.embedTime = position || 0;
+    this.root.dataset.engine = 'embed';
+    const players = media.players || [];
+    const broken = embedReports.broken(this.playback?.titleId, this.playback?.episode?.id);
+    // Hosts the viewer reported broken are tried last, not dropped: a report may not be right.
+    this.embedQueue = [
+      ...players.filter((p) => !broken[p.provider]),
+      ...players.filter((p) => broken[p.provider]),
+    ].map((p) => ({ ...p, origin: embedOrigin(p.provider) }));
+    this.embedFallbacks = (media.fallbacks || []).filter((f) => f?.src);
+    this.embedFellBack = false;
+    if (!this.embedQueue.length && !this.embedFallbacks.length) {
+      this.onAllEmbedsFailed();
+      return;
+    }
+    this.tryNextEmbed(seq);
+  }
+
+  /** Mounts the next host's player, or falls back when the list is exhausted. */
+  tryNextEmbed(seq = this.loadSeq) {
+    if (seq !== this.loadSeq || this.destroyed) return;
+    this.teardownEmbed();
+    const next = this.embedQueue.shift();
+    if (!next) {
+      this.onAllEmbedsFailed();
+      return;
+    }
+    this.embedProvider = next.provider;
+    this.root.dataset.embedProvider = next.provider || '';
+    this.root.dataset.state = 'loading';
+    this.embedHost.hidden = false;
+    this.curtain.classList.remove('is-open');
+    this.setBuffering(true);
+    const ctl = new EmbedController({
+      onReady: () => {
+        if (seq !== this.loadSeq) return;
+        this.started = true;
+        this.autoplayBlocked = false;
+        this.setBuffering(false);
+        this.revealVideo();
+        this.root.dataset.state = 'ready';
+        this.updatePlayState();
+        this.announce(`Playing from ${hostName(next.provider)}`);
+      },
+      onTime: (t, d) => {
+        if (seq !== this.loadSeq || !this.embed) return;
+        this.embedTime = t;
+        if (d > 0) this.seek.setDuration(d);
+        this.seek.update(t, null);
+        this.updateTimeUi(t);
+      },
+      onEvent: (name, d) => {
+        if (seq !== this.loadSeq) return;
+        if (name === 'ended') {
+          this.embedTime = d?.duration || this.duration();
+          this.onEnded();
+        }
+      },
+      onFail: (reason) => {
+        if (seq !== this.loadSeq) return;
+        this.telemetry?.recordError({ code: 'EMBED_FAILED', message: `${next.provider}: ${reason}`, type: 'embed' }, { fatal: false, source: 'embed', host: next.provider });
+        this.notify(`${hostName(next.provider)} did not load — trying another source`, 'refresh');
+        this.tryNextEmbed(seq);
+      },
+    });
+    this.embed = ctl;
+    ctl.mount(this.embedHost, { src: next.src, origin: next.origin, durationS: mediaDurationOf(this.playback), startAt: this.embedTime });
+    this.menus.quality?.refresh();
+    this.updateQualityUi();
+  }
+
+  teardownEmbed() {
+    if (this.embed) {
+      this.embed.destroy();
+      this.embed = null;
+    }
+    this.embedHost.replaceChildren();
+    this.embedHost.hidden = true;
+    this.root.dataset.embedProvider = '';
+  }
+
+  /** Every embed host failed. Try the licensed fallback (if any), else say so clearly. */
+  onAllEmbedsFailed() {
+    this.embedQueue = null;
+    this.teardownEmbed();
+    if (this.embedFallbacks.length) {
+      this.embedFellBack = true;
+      this.root.dataset.engine = '';
+      this.notify('The embed players are not available — trying the free copy', 'refresh');
+      this.sources = this.embedFallbacks.map((f) => ({ kind: f.kind || 'progressive', src: f.src, variants: f.variants || [], fallbacks: f.fallbacks || [] })).flatMap((f) => [f, ...(f.fallbacks || []).map((x) => ({ kind: x.kind || 'progressive', src: x.src, variants: x.variants || [] }))]);
+      this.startSource(0, this.embedTime || null, this.loadSeq)
+        .then(() => { if (!this.errorShown) this.tryPlay(); })
+        .catch((e) => this.onEngineError(e instanceof PlaybackError ? e : new PlaybackError('unknown', e?.message || 'Playback failed')));
+      return;
+    }
+    this.showError(new PlaybackError('MEDIA_UNAVAILABLE', 'This title is not available to play yet.', { code: 'MEDIA_UNAVAILABLE' }));
   }
 
   tryPlay() {
@@ -511,6 +629,14 @@ export class LuminaPlayer {
   saveProgress(reason, { keepalive = false } = {}) {
     if (!this.saver || !this.started) return undefined;
     this.lastSaveAt = performance.now();
+    if (this.embed) {
+      // The video element is empty in embed mode: progress comes from the controller's clock.
+      const pos = this.embed.currentTime();
+      const dur = this.embed.durationS || mediaDurationOf(this.playback);
+      if (!Number.isFinite(pos) || pos < 1) return undefined;
+      const p = api.library.saveProgress({ titleId: this.playback.titleId, episodeId: this.playback.episode?.id || undefined, positionS: pos, durationS: dur || undefined, watchedDelta: 0 });
+      return Promise.resolve(p).catch((err) => console.warn('Progress not saved', err));
+    }
     return this.saver.save(this.video, { reason, keepalive });
   }
 
@@ -534,11 +660,13 @@ export class LuminaPlayer {
 
   togglePlay(origin = 'user') {
     if (this.errorShown || !this.playback) return;
+    if (this.embed) { if (this.embed.paused) this.embed.resume(); else this.embed.pause(); this.flash(this.embed.paused ? 'pause' : 'play'); this.updatePlayState(); return; }
     if (this.video.paused || this.video.ended) this.play(origin);
     else this.pause(origin);
   }
 
   play(origin = 'user') {
+    if (this.embed) { this.embed.resume(); this.flash('play'); this.updatePlayState(); return; }
     if (origin === 'user' && this.canCatchUp()) {
       this.catchUp();
       return;
@@ -580,12 +708,14 @@ export class LuminaPlayer {
 
   pause(origin = 'user') {
     if (!this.allow(origin)) return;
+    if (this.embed) { this.embed.pause(); this.flash('pause'); this.updatePlayState(); return; }
     this.video.pause();
     this.flash('pause');
     if (origin === 'user') this.party?.onControl('pause', this.video.currentTime);
   }
 
   duration() {
+    if (this.embed) return this.embed.durationS || mediaDurationOf(this.playback) || 0;
     const d = this.video.duration;
     if (Number.isFinite(d) && d > 0) return d;
     return this.playback?.media?.durationS || 0;
@@ -593,6 +723,12 @@ export class LuminaPlayer {
 
   seekTo(t, origin = 'user') {
     if (!this.allow(origin) || !this.playback) return;
+    if (this.embed) {
+      // The host owns its timeline: moving it means changing the estimate only when the host posts no
+      // position. Say plainly that seeking happens inside the player.
+      if (origin === 'user') this.notify('Use the player’s own timeline to jump', 'info');
+      return;
+    }
     const d = this.duration();
     const target = Math.max(0, d ? Math.min(t, d - 0.25) : t);
     this.video.currentTime = target;
@@ -982,7 +1118,7 @@ export class LuminaPlayer {
 
   updatePlayState() {
     const v = this.video;
-    const playing = !v.paused && !v.ended;
+    const playing = this.embed ? !this.embed.paused : (!v.paused && !v.ended);
     const label = playing ? 'Pause (k)' : 'Play (k)';
     this.playBtn.setIcon(playing ? 'pause' : 'play');
     this.playBtn.setLabel(label);
@@ -999,9 +1135,9 @@ export class LuminaPlayer {
 
   updateTimeUi(at) {
     const v = this.video;
-    const t = at ?? v.currentTime ?? 0;
+    const t = this.embed ? (at ?? this.embedTime ?? 0) : (at ?? v.currentTime ?? 0);
     const d = this.duration();
-    this.seek.update(t, v.buffered);
+    this.seek.update(t, this.embed ? null : v.buffered);
     const text = this.showRemaining && d ? `-${clock(Math.max(0, d - t))}` : `${clock(t)}${d ? ` / ${clock(d)}` : ''}`;
     if (this.timeBtn.textContent !== text) this.timeBtn.textContent = text;
   }
@@ -1028,6 +1164,12 @@ export class LuminaPlayer {
     const series = pb?.title?.type === 'series' && !this.trailer;
     this.nextBtn.hidden = !(series && pb.next);
     this.episodesBtn.hidden = !series;
+    const embed = this.isEmbedMode();
+    // The host's own frame has its captions, audio tracks and picture-in-picture: hide ours.
+    this.subsBtn.hidden = embed;
+    this.pipBtn.hidden = embed || !this.pipSupported();
+    this.qualityBtn.setAttribute('aria-label', embed ? 'Source' : 'Quality');
+    this.qualityBtn.dataset.tip = embed ? 'Source' : 'Quality';
     if (pb?.next) this.nextBtn.setLabel(`Next episode: ${H.episodeLabel(pb.next)} (n)`);
     this.applyPartyLock();
   }
@@ -1046,6 +1188,16 @@ export class LuminaPlayer {
     const e = this.engine;
     const hgt = e?.currentHeight() || 0;
     let text = 'Auto';
+    if (this.isEmbedMode()) {
+      // In embed mode this button is the source picker (see qualityMenuItems).
+      text = this.embedProvider ? hostName(this.embedProvider) : 'Source';
+      this.qualityText.textContent = text;
+      this.qualityBtn.setAttribute('aria-label', `Source: ${text}`);
+      this.qualityBtn.dataset.tip = `Source: ${text}`;
+      this.qualityBtn.classList.remove('is-uhd');
+      this.qualityBtn.setAttribute('aria-label', `Source: ${text}`);
+      return;
+    }
     if (e) {
       const shortOf = (x) => (x >= 2160 ? '4K' : x ? `${x}p` : '');
       if (e.isAuto) text = hgt ? `Auto · ${shortOf(hgt)}` : 'Auto';
@@ -1146,6 +1298,7 @@ export class LuminaPlayer {
 
   // ───────────────────────────── Menus ─────────────────────────────
   qualityMenuItems() {
+    if (this.isEmbedMode()) return this.embedSourceItems();
     const e = this.engine;
     if (!e) return [{ type: 'note', label: 'Loading the stream…' }];
     const opts = e.qualities();
@@ -1299,6 +1452,17 @@ export class LuminaPlayer {
   settingsMenuItems() {
     const rate = this.video.playbackRate;
     const items = [];
+    // The host owns speed, captions and quality inside its frame; only Lumina's own things are offered.
+    if (this.isEmbedMode()) {
+      return [
+        { type: 'action', label: 'Choose a source…', icon: 'layers', onSelect: () => { this.menus.quality?.open(); }, noFocusReturn: true },
+        { type: 'separator' },
+        { type: 'check', label: 'Stats for nerds', checked: this.statsVisible, onSelect: () => this.toggleStats() },
+        { type: 'action', label: 'Keyboard shortcuts', icon: 'grid', onSelect: () => this.openShortcuts(), noFocusReturn: true },
+        { type: 'separator' },
+        { type: 'action', label: 'Report a playback problem', icon: 'flag', onSelect: () => this.openReport(), noFocusReturn: true },
+      ];
+    }
     if (!this.party) {
       items.push({
         type: 'submenu',
@@ -1570,6 +1734,45 @@ export class LuminaPlayer {
     paint();
     container.replaceChildren(...[picker, locked ? h('p', { class: 'lm-player__hint' }, 'The host chooses episodes in this party.') : null, listEl].filter(Boolean));
     container.querySelector('.is-current')?.scrollIntoView?.({ block: 'center' });
+  }
+
+  /** True while the current media plays in a third-party embed player (or is trying to). */
+  isEmbedMode() {
+    return this.playback?.media?.kind === 'embed';
+  }
+
+  /** The source picker for embed titles: every host that answered, the current one marked. */
+  embedSourceItems() {
+    const players = this.playback?.media?.players || [];
+    const current = this.embedProvider || null;
+    const broken = embedReports.broken(this.playback?.titleId, this.playback?.episode?.id);
+    const items = [];
+    for (const p of players) {
+      const isCurrent = p.provider === current && this.embed;
+      items.push({ type: 'radio', label: hostName(p.provider), sub: broken[p.provider] ? 'Reported broken on this device' : isCurrent ? 'Playing now' : null, checked: isCurrent, disabled: isCurrent, onSelect: () => this.switchEmbed(p) });
+    }
+    if (players.length > 1) items.push({ type: 'separator' });
+    if (current) items.push({ type: 'action', label: `Report ${hostName(current)} as broken`, icon: 'flag', onSelect: () => this.reportEmbed(current), noFocusReturn: true });
+    if (!players.length) items.push({ type: 'note', label: 'No embed source is available for this title.' });
+    return items;
+  }
+
+  /** Moves to another host from the source picker, closing the menu. */
+  switchEmbed(player) {
+    if (this.embedProvider === player.provider && this.embed) return;
+    this.notify(`Trying ${hostName(player.provider)}`, 'refresh');
+    this.teardownEmbed();
+    this.embedQueue = [{ ...player, origin: embedOrigin(player.provider) }, ...(this.embedQueue || [])];
+    this.tryNextEmbed(this.loadSeq);
+  }
+
+  /** Saves a broken report for this host on this device and moves to the next source. */
+  reportEmbed(provider) {
+    embedReports.report(this.playback?.titleId, this.playback?.episode?.id || null, provider, 'reported');
+    this.notify(`Thanks — ${hostName(provider)} will be skipped next time`, 'flag');
+    this.menus.quality?.refresh();
+    this.teardownEmbed();
+    this.tryNextEmbed(this.loadSeq);
   }
 
   async openReport(category) {
@@ -1889,6 +2092,13 @@ export class LuminaPlayer {
     if (this.destroyed) return;
     const v = this.video;
     const nowT = performance.now();
+    if (this.embed) {
+      // The estimate is advanced by the controller itself; here only progress is saved on the interval.
+      if (!this.embed.paused && this.started && nowT - this.lastSaveAt >= SAVE_EVERY_MS) this.saveProgress('interval');
+      this.nextCard?.tick();
+      if (this.statsVisible) this.renderStats();
+      return;
+    }
     // Watchdog: playback wanted but the clock is not moving.
     const wants = !!this.playback && !this.errorShown && !v.paused && !v.ended && !this.autoplayBlocked;
     if (!wants || Math.abs(v.currentTime - this.watchT) > 0.05) {
@@ -1933,6 +2143,7 @@ export class LuminaPlayer {
     this.dialog?.close();
     if (this.isFullscreen()) this.exitFullscreen();
     if (document.pictureInPictureElement === this.video) document.exitPictureInPicture().catch(() => {});
+    this.teardownEmbed();
     this.teardownEngine();
     this.subs.destroy();
     if ('mediaSession' in navigator) {
@@ -1945,6 +2156,17 @@ export class LuminaPlayer {
     }
     bus.emit('player:active', false);
   }
+}
+
+/** The origin the host's player page answers from (for the postMessage filter). */
+const embedOrigin = (provider) => HOSTS[provider]?.origins?.[0] || HOSTS[provider]?.origin || null;
+
+/** The length the catalogue says a title is, for the embed timer's estimate. */
+function mediaDurationOf(playback) {
+  const d = playback?.media?.durationS;
+  if (Number.isFinite(d) && d > 0) return d;
+  const m = playback?.title?.runtimeMin;
+  return Number.isFinite(m) && m > 0 ? m * 60 : 0;
 }
 
 function sessionStorageGet(key) {

@@ -18,6 +18,7 @@
     "sources:check": "node scripts/free-sources.mjs check",
     "sources:find": "node scripts/free-sources.mjs find",
     "sources:commons": "node scripts/free-sources.mjs commons",
+    "catalog:sync": "node scripts/sync-catalog.mjs",
     "video:connect": "node scripts/library.mjs connect",
     "secrets:scan": "node scripts/secret-scan.mjs",
     "catalog:export": "node --disable-warning=ExperimentalWarning server/db/cli.js export-catalog",

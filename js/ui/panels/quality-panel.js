@@ -15,6 +15,7 @@ import { icon } from '../icons.js';
 import { button, openModal, toast, applyFieldErrors, spinner } from '../components.js';
 import { uaSummary, formatBitrate, episodeLabel } from '../../player/helpers.js';
 import { readDiagnostics } from '../../player/telemetry.js';
+import { embedReports, hostName } from '../../core/free-sources.js';
 
 export const QUALITY_CATEGORIES = [
   { value: 'buffering', label: 'Buffering or slow to start' },
@@ -121,12 +122,22 @@ export function openQualityReport(title, episode = null, { category, selectedRes
     let modal;
     const actions = [button('Close', { variant: 'ghost', onClick: () => modal.close() })];
     if (!preview) actions.push(button('Sign in', { variant: 'primary', icon: 'login', onClick: () => { modal.close(); navigate(`/login?next=${encodeURIComponent(location.hash.slice(1) || '/')}`); } }));
+    // Sources the viewer reported broken on this device for this title (js/core/free-sources.js).
+    const broken = embedReports.broken(title.id, episode?.id || null);
+    const names = Object.keys(broken);
+    const reportArea = names.length
+      ? h('div', { class: 'lm-stack lm-stack--sm' },
+        h('p', { class: 'lm-muted lm-small' }, 'Embed sources you reported broken on this device:'),
+        h('ul', { class: 'lm-facts__list' }, ...names.map((p) => h('li', null, hostName(p), h('span', { class: 'lm-muted' }, ` · ${new Date(broken[p].at).toLocaleDateString()}`)))),
+        h('div', null, button('Clear these reports', { variant: 'ghost', size: 'sm', icon: 'trash', onClick: () => { embedReports.clear(title.id, episode?.id || null); modal.close(); } })))
+      : null;
     modal = openModal({
       title: 'Report a playback problem',
       content: h('div', { class: 'lm-stack' },
         h('p', { class: 'lm-muted' }, preview
-          ? 'Problem reports aren’t open yet. They will be available once member accounts open.'
-          : 'Sign in to your Lumina account to send a report. We use reports to find and fix playback problems.')),
+          ? 'Problem reports aren’t open yet. They will be available once member accounts open. For now, “Report … as broken” in the player’s Source menu skips a host on this device.'
+          : 'Sign in to your Lumina account to send a report. We use reports to find and fix playback problems.'),
+        reportArea),
       actions,
     });
     return modal;

@@ -22,9 +22,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 const lines = (list, pad) => list.map((m) => `${pad}${JSON.stringify(m)}`).join(',\n');
 
 /** One film, and one video of a series, per line, so a change shows up as one line. */
-export function format({ movies, shows = [], ...head }) {
+export function format({ movies, shows = [], embeds, embedsCheckedAt, ...head }) {
   const show = ({ videos, ...s }) => `    ${JSON.stringify(s).slice(0, -1)},"videos":[\n${lines(videos, '      ')}\n    ]}`;
-  return `${JSON.stringify(head, null, 2).replace(/\n}$/, '')},\n  "movies": [\n${lines(movies, '    ')}\n  ],\n  "shows": [\n${shows.map(show).join(',\n')}\n  ]\n}\n`;
+  // The embed list (written by scripts/sync-catalog.mjs) follows shows; without one the file is as it was.
+  const embedBlock = embeds === undefined ? '' : `,\n  "embeds": [\n${lines(embeds, '    ')}\n  ]`;
+  const checked = embeds === undefined || !embedsCheckedAt ? '' : `,\n  "embedsCheckedAt": ${JSON.stringify(embedsCheckedAt)}`;
+  return `${JSON.stringify(head, null, 2).replace(/\n}$/, '')},\n  "movies": [\n${lines(movies, '    ')}\n  ],\n  "shows": [\n${shows.map(show).join(',\n')}\n  ]${embedBlock}${checked}\n}\n`;
 }
 
 async function getJson(url, headers = {}) {

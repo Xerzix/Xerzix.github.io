@@ -12,10 +12,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startApp, startStaticServer, newPage, sessionCookie } from './helpers.js';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ORIGINAL_MASTER = /\/media\/originals\/([^/]+)\/master\.m3u8(\?.*)?$/;
 const VP9_RUNGS = {
   360: { res: '640x360', bw: 140000, codec: 'vp09.00.30.08' },
@@ -52,7 +53,7 @@ before(async () => {
   stat = await startStaticServer();
   // A viewer reaches the player by clicking Play, which lets the browser autoplay with sound.
   // Tests open the watch page directly, so the browser is told to allow it.
-  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const probe = await browser.newPage();
   const avc = await probe.evaluate(() => typeof MediaSource !== 'undefined'
     && MediaSource.isTypeSupported('video/mp4; codecs="avc1.640033"')

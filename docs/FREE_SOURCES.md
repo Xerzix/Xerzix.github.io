@@ -10,6 +10,8 @@ viewer's browser ──plays──▶ archive.org or upload.wikimedia.org
 
 The two never mix. A title without an entry in `data/free-sources.json` has no Play button, and its watch address says there is no video yet.
 
+Newer films and series that no one has released openly can still play through third-party embed players, listed in the same file under `"embeds"`: `docs/EMBED_SOURCES.md`. Those entries make no claim about rights and are checked by the sync workflow every six hours.
+
 ## What gets in
 
 Each entry names a TMDB number and a file at a provider, never an address. It must pass one of these rules, checked again by the site every time it reads the file:

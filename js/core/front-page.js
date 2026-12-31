@@ -12,6 +12,7 @@ const MIN_LIVE_TRENDING = 8;
 export const FRONT_PAGE_ROWS = [
   { id: 'selects', title: 'Lumina Selects', subtitle: 'Hand-picked by the Lumina team' },
   { id: 'recent', title: 'Recently Added', href: '#/recently-added' },
+  { id: 'new-releases', title: 'New Releases', href: '#/new' },
   { id: 'trending-movies', title: 'Trending Movies', href: '#/trending' },
   { id: 'popular-tv', title: 'Popular TV Shows', href: '#/tv' },
   { id: 'popular-movies', title: 'Popular Movies', href: '#/movies' },
@@ -37,21 +38,47 @@ export function composeFrontPage(titles, signals, library) {
   // Anything published after the library itself is a newer arrival, so it leads.
   const known = new Set(entries.map((e) => e.id));
   const since = Date.parse(library.addedAt || '') || Infinity;
-  const newer = titles
-    .filter((t) => !known.has(t.id) && Date.parse(t.addedAt) > since)
-    .sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt))
+  // Synced catalogue titles (data/catalog.json, written by scripts/sync-catalog.mjs): they are
+  // not in library.json, so they fill the rows the front page is for — trending, new releases
+  // and recent arrivals — by the lists they were on when they were synced.
+  const synced = titles.filter((t) => t.item?.catalog);
+  const newer = [
+    ...titles.filter((t) => !known.has(t.id) && Date.parse(t.addedAt) > since).sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt)),
+    ...synced.filter((t) => Date.parse(t.addedAt) > since),
+  ].map((title) => ({ title }));
+  const syncedTrending = synced
+    .filter((t) => (t.item.lists || []).includes('trending'))
+    .sort((a, b) => ((b.item.hot ?? 0) - (a.item.hot ?? 0)) || Date.parse(b.addedAt || 0) - Date.parse(a.addedAt || 0))
     .map((title) => ({ title }));
+  const syncedNew = synced
+    .filter((t) => (t.item.lists || []).includes('new-releases') || (t.item.lists || []).includes('now-playing') || (t.item.lists || []).includes('airing-today'))
+    .sort((a, b) => Date.parse(b.releaseDate || 0) - Date.parse(a.releaseDate || 0))
+    .map((title) => ({ title }));
+  const syncedPopular = (type) => synced.filter((t) => t.type === type && ((t.item.lists || []).includes('popular') || (t.item.lists || []).includes('top-rated'))).map((title) => ({ title }));
+  // The newest releases the sync brought in, by release date: omitted while there are none.
+  const YEAR = 365 * 86_400_000;
+  const now = Date.now();
+  const newReleases = synced
+    .filter((t) => t.releaseDate && now - Date.parse(t.releaseDate) <= YEAR && Date.parse(t.releaseDate) <= now)
+    .sort((a, b) => Date.parse(b.releaseDate) - Date.parse(a.releaseDate))
+    .map((title) => ({ title }));
+  const noDup = (list, seen) => list.filter((i) => (seen.has(i.title.id) ? false : seen.add(i.title.id)));
 
   const personal = live.get('recommended') || [];
   const personalIds = new Set(personal.map((i) => i.title.id));
   const liveTrending = live.get('trending-movies') || [];
+  const seenTrending = new Set();
+  const trendingMovies = [...(liveTrending.length >= MIN_LIVE_TRENDING ? liveTrending : inSection('trending-movies')), ...syncedTrending.filter((i) => i.title.type === 'movie')];
+  const seenRecent = new Set();
+  const recent = noDup([...newer, ...pick((e) => e.recentlyAdded)], seenRecent);
 
   const items = {
     selects: inSection('selects'),
-    recent: [...newer, ...pick((e) => e.recentlyAdded)],
-    'trending-movies': liveTrending.length >= MIN_LIVE_TRENDING ? liveTrending : inSection('trending-movies'),
-    'popular-tv': inSection('popular-tv'),
-    'popular-movies': inSection('popular-movies'),
+    recent,
+    'new-releases': newReleases,
+    'trending-movies': noDup(trendingMovies, seenTrending),
+    'popular-tv': noDup([...syncedNew.filter((i) => i.title.type === 'series'), ...syncedPopular('series'), ...inSection('popular-tv')], new Set()),
+    'popular-movies': noDup([...syncedPopular('movie'), ...inSection('popular-movies')], new Set()),
     continue: live.get('continue') || starterProgress(entries, byId),
     recommended: [...personal, ...inSection('recommended').filter((i) => !personalIds.has(i.title.id))],
   };
