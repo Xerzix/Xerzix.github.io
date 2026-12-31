@@ -1,0 +1,70 @@
+{
+ "ranAt": "2026-12-31T23:16:48.911Z",
+ "durationMs": 20439,
+ "requests": 178,
+ "counts": {
+  "added": 250,
+  "updated": 0,
+  "removed": 0,
+  "kept": 250,
+  "total": 257,
+  "embeds": 477
+ },
+ "errors": [],
+ "providers": {
+  "vidlink": {
+   "name": "VidLink",
+   "ok": true,
+   "checks": [
+    {
+     "status": 200,
+     "ms": 378,
+     "reason": null
+    },
+    {
+     "status": 200,
+     "ms": 204,
+     "reason": null
+    }
+   ]
+  },
+  "vidsrc.me": {
+   "name": "VidSrc",
+   "ok": true,
+   "checks": [
+    {
+     "status": 200,
+     "ms": 366,
+     "reason": null
+    },
+    {
+     "status": 200,
+     "ms": 195,
+     "reason": null
+    }
+   ]
+  },
+  "vidsrc.su": {
+   "name": "VidSrc SU",
+   "ok": true,
+   "checks": [
+    {
+     "status": 200,
+     "ms": 484,
+     "reason": null
+    },
+    {
+     "status": 200,
+     "ms": 167,
+     "reason": null
+    }
+   ]
+  }
+ },
+ "pruned": 0,
+ "hosts": [
+  "vidlink",
+  "vidsrc.me",
+  "vidsrc.su"
+ ]
+}
