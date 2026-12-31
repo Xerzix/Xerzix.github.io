@@ -5,8 +5,8 @@
 //
 // The same page also serves /catalog/:type/:id, where the Movies, TV Shows and Search pages lead.
 // There it speaks as Lumina only: the credit the data provider asks for is in About & Credits. A
-// film with a verified source (js/core/free-sources.js) also has a Play button there, and says
-// where it plays from.
+// title with a verified source (js/core/free-sources.js) also has a Play button there, and says
+// where it plays from; in a series, each episode that has one can be chosen.
 import { h, announce, newUid } from '../core/dom.js';
 import { api } from '../api/client.js';
 import { countryName, date, languageName, plural, runtime } from '../core/format.js';
@@ -16,11 +16,11 @@ import { emptyState, errorState, linkButton, loading, sectionHead } from '../ui/
 import { carousel } from '../ui/carousel.js';
 import { catalogTitle } from '../core/catalog-title.js';
 import { listButton, playHref, scoreBadge } from '../ui/card.js';
-import { providerName, providerPage, rightsNote, sourceOf } from '../core/free-sources.js';
+import { episodesOf, LICENCES, providerName, providerPage, rightsNote, sourceOf } from '../core/free-sources.js';
 import { catalogCard } from '../ui/feed-grid.js';
 import { hasFullCatalog, ownTitles } from '../core/full-catalog.js';
 import { ratingBadge, releaseDate, tmdbCredit, tmdbError, tmdbRow, typeLabel } from '../ui/tmdb.js';
-import { library, session } from '../core/session.js';
+import { library, refreshLibrary, session } from '../core/session.js';
 
 const enc = encodeURIComponent;
 
@@ -29,7 +29,17 @@ const externalLink = (label, href) => h('a', { class: 'lm-link', href, target: '
 function playButton(title) {
   const p = library.progressFor(title.id);
   const resume = p && !p.completed && p.positionS >= 15;
-  return linkButton(resume ? 'Resume' : p?.completed ? 'Play again' : 'Play', playHref(title), { variant: 'primary', icon: 'play' });
+  // A series goes on where the viewer is in it.
+  const label = p && title.type === 'series' ? 'Continue' : resume ? 'Resume' : p?.completed ? 'Play again' : 'Play';
+  return linkButton(label, playHref(title), { variant: 'primary', icon: 'play' });
+}
+
+/** "Ready to watch, free, …", with how much of a series that is. */
+function readyNote(t, source) {
+  const from = `free, from ${source.provider === 'internet-archive' ? 'the ' : ''}${providerName(source)}.`;
+  if (t.type !== 'tv') return `Ready to watch, ${from}`;
+  const n = episodesOf(source).length;
+  return n >= (t.episodeCount || Infinity) ? `Every episode is ready to watch, ${from}` : `${plural(n, 'episode')} ready to watch, ${from}`;
 }
 
 function hero(t, { ours, source }) {
@@ -60,7 +70,7 @@ function hero(t, { ours, source }) {
           ? h('div', { class: 'lm-detail__genres' }, ...t.genreIds.map((g) => h('a', { class: 'lm-tag lm-detail__genre', href: ours ? `#/${t.type === 'tv' ? 'tv' : 'movies'}?genre=${enc(g.name)}` : `#/explore/genre/${t.type}/${g.id}` }, g.name)))
           : null,
         h('p', { class: 'lm-detail__synopsis' }, t.overview || (ours ? 'No description yet.' : 'TMDB has no overview for this title yet.')),
-        h('p', { class: 'lm-detail__notice', role: 'note' }, icon(source ? 'play' : 'info', { size: 16 }), h('span', null, source ? `Ready to watch, free, from the ${providerName(source)}.` : ours ? 'Coming soon: this title does not have a video on Lumina yet.' : 'Listed from The Movie Database for discovery. Search Lumina to see whether it is available to stream.')),
+        h('p', { class: 'lm-detail__notice', role: 'note' }, icon(source ? 'play' : 'info', { size: 16 }), h('span', null, source ? readyNote(t, source) : ours ? 'Coming soon: this title does not have a video on Lumina yet.' : 'Listed from The Movie Database for discovery. Search Lumina to see whether it is available to stream.')),
         h('div', { class: 'lm-detail__actions' },
           source ? playButton(title) : null,
           ours ? listButton(title, { size: undefined, variant: source ? 'glass' : 'primary', label: true }) : null,
@@ -84,14 +94,18 @@ function castSection(t) {
 }
 
 /** Seasons under their show; each season's episodes load when it is chosen. */
-function episodesSection(t, { signal }) {
+function episodesSection(t, { signal }, source) {
   if (!t.seasons?.length) return null;
   const headingId = newUid('eps');
   const id = newUid('season');
   const list = h('ol', { class: 'lm-episodes', role: 'list' });
   const body = h('div', null, list);
   const meta = h('p', { class: 'lm-muted lm-small lm-episodes__season-meta' });
-  let current = (t.seasons.find((s) => s.number === 1) || t.seasons[0]).number;
+  const title = catalogTitle(t, source);
+  const ready = new Map((source ? episodesOf(source) : []).map((e) => [e.id, e]));
+  const last = source ? library.progressFor(title.id)?.episodeId : null;
+  const wantedSeason = (ready.get(last) || ready.values().next().value)?.season ?? 1;
+  let current = (t.seasons.find((s) => s.number === wantedSeason) || t.seasons[0]).number;
 
   async function show() {
     const wanted = current;
@@ -101,13 +115,20 @@ function episodesSection(t, { signal }) {
     try {
       const { episodes } = await api.tmdb.season(t.id, wanted, { signal });
       if (wanted !== current || signal.aborted) return;
-      list.replaceChildren(...episodes.map((e) => h('li', { class: 'lm-episode' },
-        h('div', { class: 'lm-episode__link is-unavailable' },
-          h('div', { class: 'lm-episode__still' }, artImg({ src: e.still || t.backdrop?.src, srcset: e.still ? null : t.backdrop?.srcset, sizes: '(max-width: 640px) 40vw, 240px', title: t.title, kind: e.still ? 'still' : 'backdrop' })),
+      list.replaceChildren(...episodes.map((e) => {
+        const plays = ready.get(`s${wanted}e${e.number}`);
+        const about = [
+          h('div', { class: 'lm-episode__still' },
+            artImg({ src: e.still || t.backdrop?.src, srcset: e.still ? null : t.backdrop?.srcset, sizes: '(max-width: 640px) 40vw, 240px', title: t.title, kind: e.still ? 'still' : 'backdrop' }),
+            plays ? h('span', { class: 'lm-episode__play', 'aria-hidden': 'true' }, icon('play')) : null),
           h('div', { class: 'lm-episode__text' },
             h('div', { class: 'lm-episode__top' }, h('h3', { class: 'lm-episode__name' }, `${e.number}. ${e.name}`)),
-            h('p', { class: 'lm-episode__meta' }, [e.runtimeMin ? runtime(e.runtimeMin) : null, e.airDate ? date(`${e.airDate}T12:00:00`) : null].filter(Boolean).join(' · ')),
-            e.overview ? h('p', { class: 'lm-episode__synopsis' }, e.overview) : null)))));
+            h('p', { class: 'lm-episode__meta' }, [e.runtimeMin ? runtime(e.runtimeMin) : null, e.airDate ? date(`${e.airDate}T12:00:00`) : null, ready.size && !plays ? 'No video yet' : null].filter(Boolean).join(' · ')),
+            e.overview ? h('p', { class: 'lm-episode__synopsis' }, e.overview) : null)];
+        return h('li', { class: 'lm-episode' }, plays
+          ? h('a', { class: 'lm-episode__link', href: playHref(title, plays.id), 'aria-label': `Play episode ${e.number}, ${e.name}` }, ...about)
+          : h('div', { class: 'lm-episode__link is-unavailable' }, ...about));
+      }));
       body.replaceChildren(episodes.length ? list : h('p', { class: 'lm-muted' }, 'No episodes have been announced for this season.'));
     } catch (err) {
       if (wanted !== current || signal.aborted || err?.name === 'AbortError') return;
@@ -153,8 +174,9 @@ function detailsSection(t, { ours, source }) {
   if (t.countries?.length) add(t.countries.length > 1 ? 'Countries' : 'Country', t.countries.map((c) => countryName(c)).join(', '));
   if (t.spokenLanguages?.length) add('Spoken languages', t.spokenLanguages.join(', '));
   if (source) {
-    add('Video', 'Plays from the ', externalLink(providerName(source), providerPage(source)), '. Lumina keeps no copy.');
-    add('Rights', rightsNote(source), source.licence ? [' ', externalLink('Licence', source.licence.evidence)] : null);
+    const file = source.videos ? source.videos[0] : source;
+    add('Video', `Plays from ${file.provider === 'internet-archive' ? 'the ' : ''}`, externalLink(providerName(file), providerPage(file)), '. Lumina keeps no copy.');
+    add('Rights', rightsNote(source), source.licence ? [' ', externalLink('Licence', LICENCES[source.licence.name]), ' · ', externalLink('Released by', source.licence.evidence)] : null);
   }
   return h('section', { class: 'lm-detail__section lm-container', 'aria-labelledby': headingId },
     sectionHead('Details', { id: headingId }),
@@ -195,8 +217,9 @@ export default async function render(ctx) {
   }
   ctx.setTitle(t.title);
   const source = ours ? sourceOf(t) : null;
+  if (source) await refreshLibrary(); // coming from the player, the place in the title is new
   const page = h('article', { class: 'lm-detail lm-tmdb-detail', 'data-type': t.type === 'tv' ? 'series' : 'movie' }, hero(t, { ours, source }));
-  const episodes = ours && t.type === 'tv' ? episodesSection(t, ctx) : null;
+  const episodes = ours && t.type === 'tv' ? episodesSection(t, ctx, source) : null;
   if (episodes) page.append(episodes);
   const cast = castSection(t);
   if (cast) page.append(cast);

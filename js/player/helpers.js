@@ -331,7 +331,7 @@ export function describeError(kind) {
     case 'ENTITLEMENT_REQUIRED':
       return { title: 'Not included in your plan', message: 'This title is not included in your current plan.', retry: false };
     case 'SOURCE_REMOVED':
-      return { title: 'No longer available', message: 'The archive that hosts this film has taken it down or moved it, so Lumina cannot play it.', retry: false };
+      return { title: 'No longer available', message: 'The site that hosts this video has taken it down or moved it, so Lumina cannot play it.', retry: false };
     case 'MEDIA_UNAVAILABLE':
       return { title: 'Not available to stream yet', message: 'No playable video is available for this title yet.', retry: false };
     case 'PLAYBACK_NOT_CONFIGURED':

@@ -8,7 +8,8 @@ import { createFeed, findGenre, genreNames } from '../core/catalog-feed.js';
 import { CLASSIC_BEFORE, COUNTED_UP_TO } from '../core/tmdb-catalog.js';
 import { normalize } from '../core/text.js';
 import { isLimitedProfile, ownTitles } from '../core/full-catalog.js';
-import { allSources, sourceOf } from '../core/free-sources.js';
+import { allSources, episodesOf, sourceOf } from '../core/free-sources.js';
+import { publicDomainThrough } from '../core/public-domain.js';
 import { session } from '../core/session.js';
 import { feedGrid } from '../ui/feed-grid.js';
 import { canStream } from '../ui/card.js';
@@ -32,6 +33,8 @@ const YEARS = [
   ...Array.from({ length: (THIS_DECADE - 1950) / 10 + 1 }, (_, i) => THIS_DECADE - i * 10).map((y) => ({ value: `${y}-${y + 9}`, label: `${y}s` })),
   { value: '1870-1949', label: 'Before 1950' },
 ];
+/** Titles read one by one for a page of "Ready to watch". */
+const READY_PAGE = 20;
 const num = (n) => n.toLocaleString('en-US');
 
 // Where the visitor was, so Back returns to the same titles. Keyed by history entry.
@@ -108,13 +111,20 @@ export default async function fullBrowse(ctx, { type }) {
     });
   }
 
-  /** Only what can be played: Lumina's own videos, and films with a verified source. */
+  /** Only what can be played: Lumina's own videos, and titles with a verified source. */
   function readyFeed({ genre, from, to, inOrder }) {
     const filters = { genre: genre?.name, from, to };
     const playable = own.titles.filter((t) => canStream(t) && ownBelongs(t, filters));
-    // Newer films are here by licence, not by age, so the list of old films does not have them.
-    const licensed = tv ? [] : allSources().filter((s) => s.licence);
-    const oldest = state.sort === 'oldest';
+    // The catalogue can list films by age, which finds the old ones. Newer films and series are
+    // free for other reasons, so they are read one by one, a page at a time.
+    const newer = allSources(type).filter((s) => (tv || s.year > publicDomainThrough()) && (!from || tv || s.year >= from) && (!to || tv || s.year <= to));
+    if (state.sort === 'newest') newer.sort((a, b) => b.year - a.year);
+    if (state.sort === 'oldest') newer.sort((a, b) => a.year - b.year);
+    const pages = Array.from({ length: Math.ceil(newer.length / READY_PAGE) }, (_, i) => newer.slice(i * READY_PAGE, (i + 1) * READY_PAGE));
+    const last = ['oldest', 'rating'].includes(state.sort); // after the old films, or before them
+    const old = (page) => (tv || !allSources(type).length ? { page, totalPages: 0, totalResults: 0, items: [] } : api.tmdb.browse('movie', { list: 'ready', genre: genre?.id, sort: state.sort, from, to, page }));
+    const oneByOne = async (i) => (await Promise.all((pages[i] || []).map((s) => api.tmdb.details(type, s.tmdbId).catch(() => null)))).filter((t) => t && ownBelongs(t, filters));
+    let oldPages = null;
     return createFeed({
       ...inOrder,
       place: state.page > 1 ? 'skip' : ['newest', 'oldest'].includes(state.sort) ? state.sort : 'first',
@@ -123,12 +133,13 @@ export default async function fullBrowse(ctx, { type }) {
       atLeast: 12,
       maxPages: 8,
       fetchPage: async (page) => {
-        // Without the list of sources (a Lumina server does not read it) there is nothing more to look for.
-        if (tv || !allSources().length) return { page, totalPages: 1, totalResults: playable.length, items: [] };
-        const data = await api.tmdb.browse('movie', { list: 'ready', genre: genre?.id, sort: state.sort, from, to, page });
-        if (page !== (oldest ? Math.max(1, data.totalPages) : 1)) return data;
-        const more = (await Promise.all(licensed.map((s) => api.tmdb.details('movie', s.tmdbId).catch(() => null)))).filter((t) => t && ownBelongs(t, filters));
-        return { ...data, items: oldest ? [...data.items, ...more] : [...more, ...data.items] };
+        const first = last ? 0 : pages.length;
+        oldPages ??= page === first + 1 ? null : (await old(1)).totalPages;
+        const isOld = page > first && (oldPages === null || page <= first + oldPages);
+        const data = isOld ? await old(page - first) : null;
+        oldPages ??= data.totalPages;
+        const items = data?.items.length ? data.items : await oneByOne(last ? page - oldPages - 1 : page - 1);
+        return { page, totalPages: Math.max(1, oldPages + pages.length), totalResults: allSources(type).length + playable.length, items };
       },
     });
   }
@@ -144,8 +155,8 @@ export default async function fullBrowse(ctx, { type }) {
       return;
     }
     if (state.list === 'ready') {
-      const all = allSources().length + own.titles.filter(canStream).length;
-      if (tv) sub.textContent = 'Series with a video on Lumina. The other shows are listed for information.';
+      const all = allSources(type).length + own.titles.filter(canStream).length;
+      if (tv) sub.textContent = `${plural(all, 'series', 'series')} with ${num(allSources('tv').reduce((n, s) => n + episodesOf(s).length, 0))} episodes you can play now, free.`;
       else sub.textContent = state.genre || state.years ? 'Films you can play now, free, that match your filters.' : `${num(all)} films you can play now, free.`;
       return;
     }

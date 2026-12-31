@@ -55,6 +55,8 @@ export function catalogTitle(item, source = null) {
     hasSubtitles: false,
     seasonCount: item.seasonCount ?? null,
     episodeCount: null,
+    // Only of a series with a source: the episodes that play. The page lists the others itself.
+    ...(source?.seasons ? { seasons: source.seasons } : {}),
     availability: 'stream',
     playable: !!source,
     hasTrailer: false,

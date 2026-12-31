@@ -37,13 +37,23 @@ async function open(path, options = {}) {
   });
   await page.route('**/data/catalog-service.json', (r) => r.fulfill({ json: { service: options.service === undefined ? SERVICE : options.service } }));
   // The free films are a list of made-up ones here, and the Archive is a stand-in with one short clip.
-  await page.route('**/data/free-sources.json', (r) => r.fulfill({ json: { checkedAt: '2026-12-30', movies: options.sources || [] } }));
+  await page.route('**/data/free-sources.json', (r) => r.fulfill({ json: { checkedAt: '2026-12-30', movies: options.sources || [], shows: options.shows || [] } }));
   page.archive = [];
   await page.route('https://archive.org/**', (r) => {
     const { pathname } = new URL(r.request().url());
     page.archive.push(pathname);
     if (pathname.startsWith('/metadata/')) return r.fulfill({ json: options.removed ? {} : { metadata: {}, files: [{ name: 'the film.mp4' }] }, headers: { 'access-control-allow-origin': '*' } });
     return r.fulfill({ contentType: 'video/webm', body: CLIP });
+  });
+  // Commons is one too; `options.stop` makes its videos fail.
+  page.commons = [];
+  await page.route('https://commons.wikimedia.org/**', (r) => {
+    page.commons.push(new URL(r.request().url()).searchParams.get('titles'));
+    return r.fulfill({ json: { query: { pages: [options.removed ? { missing: true } : { imageinfo: [{ size: 1 }] }] } }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.route('https://upload.wikimedia.org/**', (r) => {
+    page.commons.push(new URL(r.request().url()).pathname);
+    return options.stop ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'video/webm', body: CLIP });
   });
   await page.route(`${SERVICE}/**`, async (r) => {
     const real = globalThis.fetch;
@@ -436,6 +446,94 @@ test('a title without a verified source has no Play button, and its watch addres
   await page.goto(`${stat.base}/#/catalog/tv/900`);
   await page.waitForSelector('.lm-episode');
   assert.equal(await page.locator('a.lm-episode__link').count(), 0, 'episodes without a video are not links');
+  await page.context().close();
+});
+
+// Series 900 of the stand-in, with two files: one of two episodes, one of a single episode.
+const file = (name, more) => ({ file: name, dir: 'd/de', heights: [240, 480], mov: true, seconds: 1300, ...more });
+const show = {
+  tmdbId: 900, title: 'Series 900', year: 2001, provider: 'wikimedia-commons', licence: { name: 'CC BY 3.0', credit: '© Studio', evidence: 'https://studio.example/' },
+  videos: [
+    { season: 1, episodes: [{ number: 1, name: 'First' }, { number: 2, name: 'Second', at: 650 }], ...file('One.webm') },
+    { season: 2, episodes: [{ number: 3, name: 'Third' }], ...file('Two.webm') },
+  ],
+};
+const COPIES = '/wikipedia/commons/transcoded/d/de';
+
+test('a series plays episode by episode, and only the episodes that have a video', async () => {
+  const page = await open('/catalog/tv/900', { shows: [show] });
+  await page.waitForSelector('text=3 episodes ready to watch, free, from Wikimedia Commons.');
+  await page.waitForSelector('a.lm-episode__link');
+  assert.deepEqual(await page.$$eval('a.lm-episode__link', (els) => els.map((e) => e.getAttribute('href'))), ['#/watch/catalog-tv-900?episode=s1e1', '#/watch/catalog-tv-900?episode=s1e2']);
+  assert.equal(await page.locator('.lm-episode').count(), 8, 'the others stay listed');
+  assert.match(await page.locator('.lm-facts').textContent(), /© Studio, licensed under CC BY 3\.0/);
+  await page.click('.lm-detail__actions a:has-text("Play")');
+  await playing(page);
+  assert.deepEqual([...new Set(page.commons)], ['File:One.webm', `${COPIES}/One.webm/One.webm.480p.vp9.webm`]);
+  assert.match(await page.locator('.lm-player').textContent(), /S1:E1 · First \/ Second/);
+  await page.waitForFunction(() => document.querySelector('.lm-player video').currentTime > 1.2);
+  // The next video in the series is in the next season; the player stays open.
+  await page.keyboard.press('n');
+  await page.waitForFunction(() => /episode=s2e3/.test(location.hash));
+  await playing(page);
+  assert.ok(page.commons.includes(`${COPIES}/Two.webm/Two.webm.480p.vp9.webm`));
+  await page.waitForFunction(() => document.querySelector('.lm-player video').currentTime > 1.2);
+  await page.keyboard.press('k');
+  await page.waitForFunction(() => /catalog-tv-900::s2e3/.test(localStorage.getItem('lumina.local.library')));
+  await page.goto(`${stat.base}/#/catalog/tv/900`);
+  await page.waitForSelector('.lm-detail__actions a:has-text("Continue")');
+  await page.waitForSelector('a.lm-episode__link[href$="s2e3"]'); // the season the viewer is in
+  await page.goto(`${stat.base}/#/my-list/history`);
+  await page.waitForSelector('.lm-hist__title[href="#/catalog/tv/900"]');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('the second episode in a file starts where it begins; one without a video is refused', async () => {
+  const page = await open('/watch/catalog-tv-900?episode=s1e2', { shows: [show] });
+  await page.waitForFunction(() => window.location.hash.includes('s1e2') && document.querySelector('.lm-player video')?.readyState > 0);
+  const { resumeAt, episode } = await page.evaluate(async () => {
+    const { api } = await import('./js/api/client.js');
+    return api.catalog.playback('catalog-tv-900', { episodeId: 's1e2' });
+  });
+  assert.equal(resumeAt, 650);
+  assert.equal(episode.id, 's1e1', 'both episodes are one video');
+  await page.goto(`${stat.base}/#/watch/catalog-tv-900?episode=s1e5`);
+  await page.waitForSelector('.lm-player__error h2:has-text("Not available to stream yet")');
+  await page.context().close();
+});
+
+test('TV Shows: “Ready to watch” lists the series that play', async () => {
+  const page = await open('/tv?list=ready', { shows: [show] });
+  await page.waitForSelector('.lm-feed [data-catalog="tv:900"] .lm-badge--ready');
+  const all = await page.locator('.lm-feed .lm-badge--ready').count(); // with Lumina's own
+  assert.equal(await page.locator('.lm-disc-head__sub').textContent(), `${all} series with 3 episodes you can play now, free.`);
+  assert.equal(await page.locator('.lm-feed [data-catalog]').count(), 1);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('newer films that are free lead “Ready to watch”, and the old ones follow', async () => {
+  const newer = Array.from({ length: 23 }, (_, i) => ({ tmdbId: 5000 + i, title: `Film ${5000 + i}`, year: 1950, provider: 'wikimedia-commons', basis: 'not-renewed', ...file(`F${i}.webm`) }));
+  const page = await open('/movies?list=ready', { sources: [...newer, ...sources] });
+  await page.waitForSelector('.lm-feed [data-catalog]');
+  await bottom(page);
+  await page.waitForFunction(() => document.querySelector('.lm-feed [data-catalog="movie:5022"]') && document.querySelector('.lm-feed [data-catalog="movie:100"], .lm-feed [data-catalog="movie:199"]'));
+  const order = await page.$$eval('.lm-feed [data-catalog]', (els) => els.map((e) => Number(e.dataset.catalog.split(':')[1])));
+  assert.deepEqual(order.slice(0, 23), newer.map((m) => m.tmdbId));
+  assert.ok(order.slice(23).every((id) => FREE.includes(id)));
+  await page.goto(`${stat.base}/#/catalog/movie/5000`);
+  await page.waitForSelector('text=Ready to watch, free, from Wikimedia Commons.');
+  assert.match(await page.locator('.lm-facts').textContent(), /No renewal of its copyright was found/);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('a video that cannot be loaded says so, and only copies of the same file are tried', async () => {
+  const page = await open('/watch/catalog-tv-900?episode=s2e3', { shows: [show], stop: true });
+  await page.waitForSelector('.lm-player__error h2', { timeout: 30_000 });
+  assert.ok(page.commons.slice(1).every((p) => p.startsWith(`${COPIES}/Two.webm/`)), page.commons.join());
+  assert.deepEqual(page.archive, []);
   await page.context().close();
 });
 

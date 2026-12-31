@@ -2,11 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { confirmSource, mediaOf, providerPage, readSources, rightsNote, sourceProblem, stillThere, videoAddress } from '../../js/core/free-sources.js';
+import { confirmSource, episodesOf, mediaOf, providerPage, readShows, readSources, rightsNote, showProblem, sourceProblem, stillThere, videoAddress } from '../../js/core/free-sources.js';
 import { publicDomainThrough } from '../../js/core/public-domain.js';
 import { catalogTitle } from '../../js/core/catalog-title.js';
 import { judge, lengthOf, titleKeys } from '../../scripts/lib/archive-match.mjs';
-import { check, find, format } from '../../scripts/free-sources.mjs';
+import { check, everyVideo, find, findOnCommons, format, without } from '../../scripts/free-sources.mjs';
+import { judgeCommons, pageFacts } from '../../scripts/lib/commons-match.mjs';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), 'utf8'));
 const IN_2026 = Date.parse('2026-12-30');
@@ -92,7 +93,7 @@ test('an Archive item counts when title, year, director and length all agree', (
 test('sources:check and sources:find read descriptions only', async () => {
   const asked = [];
   const archive = { 'https://archive.org/metadata/The_General': { metadata: {}, files: [{ name: film.file }] }, 'https://archive.org/metadata/Gone': {} };
-  const seen = await check([film, { ...film, item: 'Gone' }, { ...film, item: 'Quiet' }], { wait: 0, get: async (url) => { asked.push(url); if (url.endsWith('Quiet')) throw new Error('down'); return archive[url]; } });
+  const seen = await check({ movies: [film, { ...film, item: 'Gone' }, { ...film, item: 'Quiet' }] }, { wait: 0, get: async (url) => { asked.push(url); if (url.endsWith('Quiet')) throw new Error('down'); return archive[url]; } });
   assert.deepEqual([seen.ok.length, seen.gone.length, seen.unknown.length], [1, 1, 1]);
   const found = await find({
     service: 'https://catalog.test', origin: 'https://site.test', have: new Set([1]), from: 1922, to: 1922, wait: 0,
@@ -109,16 +110,97 @@ test('sources:check and sources:find read descriptions only', async () => {
   assert.ok(asked.every((u) => !u.includes('/download/')), 'no video address is ever fetched');
 });
 
+const commons = { provider: 'wikimedia-commons', file: 'It\'s_a_film.webm', dir: 'd/de', heights: [240, 480, 1080], mov: true, seconds: 1300 };
+const series = { tmdbId: 7, title: 'Show', year: 2007, provider: 'wikimedia-commons', licence, videos: [
+  { season: 2, episodes: [{ number: 1, name: 'C' }], ...commons },
+  { season: 1, episodes: [{ number: 3, name: 'A' }, { number: 4, name: 'B', at: 600 }], ...commons },
+] };
+
+test('Commons: addresses are built from the file’s name, with smaller copies and one for older browsers', () => {
+  const m = mediaOf({ ...film, ...commons, year: 1920 });
+  const base = 'https://upload.wikimedia.org/wikipedia/commons/transcoded/d/de/It%27s_a_film.webm/It%27s_a_film.webm.';
+  assert.equal(m.src, `${base}480p.vp9.webm`);
+  assert.deepEqual(m.variants.map((v) => v.src), [240, 480, 1080].map((n) => `${base}${n}p.vp9.webm`));
+  assert.deepEqual(m.fallbacks.map((f) => f.src), [`${base}360p.mpeg4.mov`]);
+  const whole = { ...film, ...commons, year: 1920, heights: undefined, original: 720 };
+  assert.equal(sourceProblem(whole, IN_2026), null);
+  assert.equal(mediaOf(whole).src, 'https://upload.wikimedia.org/wikipedia/commons/d/de/It%27s_a_film.webm');
+  assert.ok(sourceProblem({ ...whole, file: 'old.ogv' }, IN_2026), 'browsers no longer play the older kind');
+  assert.match(mediaOf({ ...film, ...commons, heights: [240, 1080] }).src, /1080p/);
+  for (const patch of [{ file: 'a/b.webm' }, { file: 'x.exe' }, { dir: 'd/ee' }, { dir: '../..' }, { heights: [] }, { heights: ['480'] }]) assert.ok(sourceProblem({ ...film, ...commons, year: 1920, ...patch }, IN_2026), JSON.stringify(patch));
+});
+
+test('a later film needs grounds: made by the government, or never renewed', () => {
+  const later = { ...film, ...commons, year: 1950 };
+  assert.ok(sourceProblem(later, IN_2026));
+  assert.equal(sourceProblem({ ...later, basis: 'not-renewed' }, IN_2026), null);
+  assert.ok(sourceProblem({ ...later, basis: 'not-renewed', year: 1964 }, IN_2026), 'renewal became automatic');
+  assert.equal(sourceProblem({ ...later, basis: 'us-government', year: 1975 }, IN_2026), null);
+  assert.ok(sourceProblem({ ...later, basis: 'someone said so' }, IN_2026));
+  assert.match(rightsNote({ ...later, basis: 'not-renewed' }, IN_2026), /No renewal/);
+});
+
+test('a series: videos in order, both episodes of a file, and nothing invented', () => {
+  const s = readShows({ shows: [series] }, IN_2026).get(7);
+  assert.deepEqual(episodesOf(s).map((e) => [e.id, e.at || 0]), [['s1e3', 0], ['s1e4', 600], ['s2e1', 0]]);
+  assert.deepEqual(s.seasons.map((x) => x.episodes.map((e) => e.name)), [['A / B'], ['C']]);
+  assert.equal(mediaOf(s, s.videos[0]).episodeId, 's1e3');
+  assert.ok(showProblem({ ...series, licence: undefined }, IN_2026));
+  const broken = [{ season: 1, episodes: [], ...commons }, { season: 1, episodes: [{ number: 1, name: 'A' }, { number: 2, name: 'B', at: 9999 }], ...commons }, { season: 1, episodes: [{ number: 1, name: 'A' }], ...commons, dir: 'x' }];
+  assert.equal(readShows({ shows: [{ ...series, videos: broken }] }, IN_2026).size, 0);
+});
+
+const page = (over = {}, templates = ['PD-US-not renewed']) => pageFacts({ title: 'File:Film (1950).webm', templates: templates.map((t) => ({ title: `Template:${t}` })), videoinfo: [{ url: 'https://upload.wikimedia.org/wikipedia/commons/d/de/Film_(1950).webm?utm=1', duration: 4200, derivatives: [{ transcodekey: '480p.vp9.webm' }, { transcodekey: '360p.mpeg4.mov' }], extmetadata: { LicenseShortName: { value: 'Public domain' }, Artist: { value: '<b>Someone</b>' } }, ...over }] });
+
+test('a Commons file counts when it is the whole film and its grounds hold', () => {
+  const f = { title: 'Film', year: 1950, releaseDate: '1950-03-01', runtimeMin: 70, countries: ['US'], writing: ['Screenplay'] };
+  const ok = judgeCommons(page(), f, IN_2026);
+  assert.equal(ok.basis, 'not-renewed');
+  assert.ok(ok.review, 'a person checks the renewal records');
+  assert.equal(ok.dir, 'd/de');
+  const no = (p, patch = {}) => judgeCommons(p, { ...f, ...patch }, IN_2026).refused;
+  assert.match(no(page({ duration: 150 })), /length/);
+  assert.match(no(page(), { writing: ['Novel'] }), /another work/);
+  assert.match(no(page(), { countries: ['US', 'GB'] }), /American/);
+  assert.match(no(page(), { year: 1956, releaseDate: '1956-01-01' }), /year/);
+  assert.match(no(page({}, ['PD-Russia'])), /grounds/);
+  assert.match(no(page({ derivatives: [] })), /browser/);
+  assert.match(no(page({ url: 'https://upload.wikimedia.org/wikipedia/commons/d/de/Film_trailer.webm' })), /whole film/);
+  assert.equal(judgeCommons(page({}, ['PD-USGov-Military-Army']), f, IN_2026).basis, 'us-government');
+  assert.match(no(page({ extmetadata: { LicenseShortName: { value: 'CC BY-NC 4.0' }, Artist: { value: 'A' } } }, [])), /licence/);
+});
+
+test('the finder and the checker read descriptions only', async () => {
+  const asked = [];
+  const found = await findOnCommons({
+    service: 'https://catalog.test', origin: 'https://site.test', have: new Set([1]), wait: 0,
+    get: async (url) => {
+      asked.push(url);
+      if (url.includes('wikidata')) return { results: { bindings: [1, 2].map((id) => ({ tmdb: { value: String(id) }, file: { value: `http://commons.wikimedia.org/wiki/Special:FilePath/Film${id === 2 ? '%20(1925)' : ''}.webm` } })) } };
+      if (url.includes('commons.wikimedia')) return { query: { pages: [{ title: 'File:Film (1925).webm', templates: [], videoinfo: [{ url: 'https://upload.wikimedia.org/wikipedia/commons/d/de/Film_(1925).webm', duration: 600, derivatives: [{ transcodekey: '240p.vp9.webm' }] }] }] } };
+      return { title: 'Film', release_date: '1925-05-05', runtime: 10, credits: { crew: [] } };
+    },
+  });
+  assert.deepEqual(found.map((f) => [f.entry.tmdbId, f.entry.file, f.review]), [[2, 'Film_(1925).webm', undefined]]);
+  assert.ok(asked.every((u) => !u.startsWith('https://upload.')));
+  const data = { movies: [film], shows: [series] };
+  assert.equal(everyVideo(data).length, 3);
+  const { ok, gone } = await check(data, { wait: 0, get: async (url) => (url.includes('archive.org') ? {} : { query: { pages: [{ imageinfo: [{}] }] } }) });
+  assert.deepEqual([ok.length, gone.map((v) => v.entry)], [2, [film]]);
+  assert.deepEqual(without(data, new Set([film, ...series.videos])), { movies: [], shows: [] });
+});
+
 test('data/free-sources.json: every entry may be used, once, and is not one of Lumina’s own titles', () => {
   const data = read('free-sources.json');
-  assert.ok(data.movies.length > 100);
+  assert.ok(data.movies.length > 100 && data.shows.length > 5);
   assert.match(data.checkedAt, /^\d{4}-\d\d-\d\d$/);
-  const own = new Set(read('library.json').titles.filter((t) => t.type === 'movie').map((t) => t.tmdbId));
+  const own = (type) => new Set(read('library.json').titles.filter((t) => t.type === type).map((t) => t.tmdbId));
+  for (const v of everyVideo(data)) assert.equal(v.problem, null, `${v.name}: ${v.problem}`);
   for (const m of data.movies) {
-    assert.equal(sourceProblem(m), null, `${m.title}: ${sourceProblem(m)}`);
-    assert.ok(!own.has(m.tmdbId), m.title);
-    assert.ok(m.licence || m.year <= 1930, m.title);
+    assert.ok(!own('movie').has(m.tmdbId), m.title);
+    assert.ok(m.licence || m.basis || m.year <= 1930, m.title);
   }
-  for (const key of ['tmdbId', 'item']) assert.equal(new Set(data.movies.map((m) => m[key])).size, data.movies.length, key);
-  assert.equal(format(data), readFileSync(new URL('../../data/free-sources.json', import.meta.url), 'utf8'), 'one film per line');
+  for (const s of data.shows) assert.ok(!own('series').has(s.tmdbId), s.title);
+  for (const list of [data.movies.map((m) => m.tmdbId), data.shows.map((s) => s.tmdbId), data.movies.map((m) => m.item || m.file), data.shows.flatMap((s) => s.videos.map((v) => v.file)), data.shows.flatMap((s) => s.videos.flatMap((v) => v.episodes.map((e) => `${s.tmdbId}|${v.season}|${e.number}`)))]) assert.equal(new Set(list).size, list.length);
+  assert.equal(format(data), readFileSync(new URL('../../data/free-sources.json', import.meta.url), 'utf8'), 'one entry per line');
 });

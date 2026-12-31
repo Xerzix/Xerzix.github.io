@@ -196,7 +196,7 @@ export function browseParams({ type, list = 'popular', genre, sort = 'popular', 
   else if (list === 'ready') {
     // The films old enough to be free to show. Which of them have a source is checked by the page.
     before.push(`${publicDomainThrough(now)}-12-31`);
-    params['vote_count.gte'] = order === 'rating' ? 10 : 4;
+    params['vote_count.gte'] = order === 'rating' ? 10 : 2;
   }
   else if (list === 'airing' && !movie) {
     params['air_date.gte'] = isoDay(now - 7 * DAY);

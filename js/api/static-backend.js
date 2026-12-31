@@ -137,7 +137,7 @@ function buildBackend(snapshot, library) {
     return t;
   };
   const fromCatalog = async ({ type, id }) => (await import('./remote-catalog.js')).remoteCatalog.details(type, id);
-  /** js/core/free-sources.js with its list loaded: the only films of the full catalogue that play. */
+  /** js/core/free-sources.js with its list loaded: the only titles of the full catalogue that play. */
   const freeSources = async () => {
     const free = await import('../core/free-sources.js');
     await free.loadSources();
@@ -164,22 +164,42 @@ function buildBackend(snapshot, library) {
     if (!ref || !free.sourceOf(ref)) return requireTitle(id);
     return titleOf(id);
   }
-  /** Playback of a catalogue film from its verified source, or an error that says why not. */
-  async function freePlayback(ref, titleId) {
+  /** Playback of a catalogue title from its verified source, or an error that says why not. */
+  async function freePlayback(ref, titleId, wantedEpisode) {
     free ??= await freeSources();
     const source = free.sourceOf(ref);
     if (!source) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this title yet.');
+    const wanted = source.videos ? wantedVideo(source, titleId, wantedEpisode) : null;
     const [film] = await Promise.all([
       // The film can play without the catalogue: the source knows its title and year.
       fromCatalog(ref).then((item) => ({ item: savedItem(item), savedAt: now() }), () => playedFilms()[titleId] || { item: savedItem({ ...ref, title: source.title, year: source.year }), savedAt: now() }),
-      free.confirmSource(source),
+      free.confirmSource(wanted?.video || source),
     ]);
     const { item } = film;
     const l = lib();
     l.films = { ...l.films, [titleId]: film };
     saveLib(l);
-    const saved = l.progress[progressKey(titleId)];
-    return { titleId, title: catalogTitle(item, source), episode: null, media: free.mediaOf(source), next: null, previous: null, resumeAt: saved && !saved.completed ? saved.positionS : 0 };
+    const { seasons = [], ...title } = catalogTitle(item, source);
+    const eps = seasons.flatMap((s) => s.episodes);
+    const i = wanted ? source.videos.indexOf(wanted.video) : -1;
+    const episode = eps[i] || null;
+    const saved = l.progress[progressKey(titleId, episode?.id)];
+    const savedAt = saved && !saved.completed ? saved.positionS : 0;
+    // The second episode in a file starts where it begins, unless the viewer was further already.
+    const resumeAt = Math.max(savedAt, wanted?.at || 0);
+    return { titleId, title, episode, media: free.mediaOf(source, wanted?.video), next: eps[i + 1] && i >= 0 ? eps[i + 1] : null, previous: i > 0 ? eps[i - 1] : null, resumeAt };
+  }
+  /** The video with an episode; without one, where the viewer is in the series. → { video, at } */
+  function wantedVideo(show, titleId, id) {
+    const eps = free.episodesOf(show);
+    if (id) {
+      const e = eps.find((x) => x.id === id);
+      if (!e) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this episode yet.');
+      return e;
+    }
+    const last = Object.values(lib().progress).filter((p) => p.titleId === titleId).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+    const i = last ? show.videos.findIndex((v) => free.episodeId(v.season, v.episodes[0].number) === last.episodeId) : -1;
+    return { video: show.videos[last?.completed ? i + 1 : i] || show.videos[0], at: 0 };
   }
   /** A saved catalogue title, read again when it is a month old; never shown past six months. */
   async function freshItem(titleId, item, savedAt) {
@@ -225,7 +245,7 @@ function buildBackend(snapshot, library) {
     const history = [...l.history].sort((a, b) => Date.parse(b.watchedAt) - Date.parse(a.watchedAt));
     const seen = new Set();
     return {
-      progress: progressRows().map((p) => (p.completed && p.episodeId ? { ...p, nextEpisode: nextEpisodeAfter(byId.get(p.titleId), p.episodeId) } : p)),
+      progress: progressRows().map((p) => (p.completed && p.episodeId ? { ...p, nextEpisode: nextEpisodeAfter(titleOf(p.titleId), p.episodeId) } : p)),
       watchlist: [...l.watchlist].sort((a, b) => a.sortOrder - b.sortOrder).map((w) => ({ titleId: w.titleId, addedAt: w.addedAt })),
       history: history.filter((h) => (seen.has(h.titleId) ? false : seen.add(h.titleId))).map((h) => ({ titleId: h.titleId, watchedAt: h.watchedAt })),
       ratings: {},
@@ -297,7 +317,7 @@ function buildBackend(snapshot, library) {
       },
       playback: async (titleId, { episodeId, role } = {}) => {
         const film = byId.has(titleId) || role === 'trailer' ? null : parseCatalogId(titleId);
-        if (film) return freePlayback(film, titleId);
+        if (film) return freePlayback(film, titleId, episodeId);
         const t = requireTitle(titleId);
         const { seasons, credits, license, ...summary } = t;
         let episode = null;
