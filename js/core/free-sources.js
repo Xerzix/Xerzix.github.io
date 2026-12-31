@@ -1,10 +1,17 @@
-// Films and series of the full catalogue that Lumina can really play: the verified sources listed
+// Films and series of the full catalogue that Lumina can play: the verified sources listed
 // in data/free-sources.json. That file is the only place a source comes from. It names a file at
 // a provider, never an address, so an entry cannot lead anywhere but to that provider.
 // What a title is (name, poster, genres) comes from the catalogue; where it plays, from here.
-// How entries are found and checked: docs/FREE_SOURCES.md.
+// How entries are found and checked: docs/FREE_SOURCES.md and docs/EMBED_SOURCES.md.
+//
+// Two kinds of entry live in the file:
+//   movies, shows   a free, openly licensed or public-domain file (Archive, Commons) — basis by age/licence/…
+//   embeds          a title a third-party embed player offers (host named in js/core/embed-providers.js)
+// An embed host is tried first; a licensed file the title also has stays the fallback if every host fails.
 import { ApiError } from '../api/client.js';
 import { publicDomainThrough } from './public-domain.js';
+import { embedUrl, HOST_ORDER, HOSTS, isHost } from './embed-providers.js';
+import { store } from './storage.js';
 
 const ITEM = /^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$/;
 const FILE = /^[^/\\\0][^\\\0]*\.(mp4|m4v)$/i;
@@ -66,6 +73,14 @@ export const PROVIDERS = {
       return page.missing || !page.imageinfo ? 'gone' : 'ok';
     },
   },
+  // A third-party embed player. Its address is built from the host's template every time
+  // (js/core/embed-providers.js) and is never stored, so an entry cannot point elsewhere.
+  embed: {
+    name: 'Embed player',
+    video: (s) => embedUrl(s.provider, s),
+    page: (s) => (isHost(s.provider) ? HOSTS[s.provider].origin : null),
+    problem: (s) => (s.basis !== 'embed' ? 'not an embed entry' : !isHost(s.provider) ? 'unknown embed host' : !embedUrl(s.provider, s) ? 'not an embed address' : null),
+  },
 };
 
 /** The copy to start with: sharp enough for a full screen, without loading the largest file. */
@@ -74,6 +89,9 @@ const usualHeight = (s) => sizesOf(s).find((h) => h >= 480) ?? sizesOf(s).at(-1)
 
 /** Why a title may not be shown on the grounds its entry gives, or null when it may. */
 function rightsProblem(s, now) {
+  // An embed entry makes no claim about rights: the third-party player serves it, Lumina
+  // hosts nothing. The host must still be one this site knows.
+  if (s.basis === 'embed') return isHost(s.provider) ? null : 'unknown embed host';
   if (s.licence) return LICENCES[s.licence.name] && /^https:\/\//.test(s.licence.evidence || '') && s.licence.credit ? null : 'licence without proof';
   if (s.basis === 'us-government') return null;
   if (s.basis === 'not-renewed') return s.year >= RENEWED.from && s.year <= RENEWED.to ? null : 'renewal does not matter for this year';
@@ -82,6 +100,7 @@ function rightsProblem(s, now) {
 }
 
 const fileProblem = (s) => {
+  if (s.basis === 'embed') return PROVIDERS.embed.problem({ ...s, provider: s.provider, type: s.type, season: s.season ?? null, episode: s.episode ?? null });
   const provider = PROVIDERS[s.provider || 'internet-archive'];
   if (!provider) return 'unknown provider';
   return provider.problem(s) || (s.seconds > 0 ? null : 'no length');
@@ -91,6 +110,12 @@ const fileProblem = (s) => {
 export function sourceProblem(s, now = Date.now()) {
   if (!Number.isInteger(s?.tmdbId) || s.tmdbId < 1) return 'no catalogue number';
   if (!s.title || !Number.isInteger(s.year)) return 'no title or year';
+  // An embed entry (basis 'embed', as readEmbeds adds it) names a host of the embed table.
+  if (s.basis === 'embed') {
+    if (s.season !== undefined && (!Number.isInteger(s.season) || s.season < 0)) return 'not an embed address';
+    if (s.episode !== undefined && (!Number.isInteger(s.episode) || s.episode < 1)) return 'not an embed address';
+    return isHost(s.provider) ? null : 'unknown embed host';
+  }
   return fileProblem(s) || rightsProblem(s, now);
 }
 
@@ -116,6 +141,33 @@ export function readSources(data, now = Date.now()) {
   return map;
 }
 
+/**
+ * The file's "embeds" list → Map of catalogue number → one embed source per title:
+ * { basis: 'embed', tmdbId, type, title, year, providers: [host, …], checkedAt }.
+ * providers is in the order the player should try them (embed-providers.js HOST_ORDER).
+ * A title may have an entry for several hosts; the first is the one that was checked best.
+ */
+export function readEmbeds(data, now = Date.now()) {
+  const groups = new Map();
+  for (const raw of Array.isArray(data?.embeds) ? data.embeds : []) {
+    const e = { ...raw, basis: 'embed' };
+    if (sourceProblem(e, now)) continue;
+    const key = `${e.type}:${e.tmdbId}`;
+    if (!groups.has(key)) groups.set(key, { tmdbId: e.tmdbId, type: e.type, title: e.title, year: e.year, hosts: new Map() });
+    const g = groups.get(key);
+    const at = e.checkedAt || data.embedsCheckedAt || null;
+    const prev = g.hosts.get(e.provider);
+    if (!prev || String(at) > String(prev)) g.hosts.set(e.provider, at);
+  }
+  const out = new Map();
+  for (const g of groups.values()) {
+    const providers = [...g.hosts.keys()].sort((a, b) => HOST_ORDER.indexOf(a) - HOST_ORDER.indexOf(b));
+    if (!providers.length) continue;
+    out.set(g.tmdbId, { basis: 'embed', tmdbId: g.tmdbId, type: g.type, title: g.title, year: g.year, providers, checkedAt: g.hosts.get(providers[0]) || null });
+  }
+  return out;
+}
+
 export const episodeId = (season, number) => `s${season}e${number}`;
 
 /** … and its series, with their videos in order. A series without a usable video is left out. */
@@ -132,8 +184,8 @@ export function readShows(data, now = Date.now()) {
   return map;
 }
 
-/** Every episode of a series that plays: { id, season, number, name, at, video }. */
-export const episodesOf = (show) => show.videos.flatMap((video) => video.episodes.map((e) => ({ ...e, id: episodeId(video.season, e.number), season: video.season, video })));
+/** Every episode of a series that plays: { id, season, number, name, at, video }. An embed-only series lists none here: its episodes come from the catalogue. */
+export const episodesOf = (show) => (show.videos || []).flatMap((video) => video.episodes.map((e) => ({ ...e, id: episodeId(video.season, e.number), season: video.season, video })));
 
 /**
  * A series' videos in the shape Lumina's player knows: seasons with one entry per video. A video that
@@ -151,12 +203,15 @@ function seasonsOf(videos) {
   return [...seasons.values()];
 }
 
-export const videoAddress = (s) => PROVIDERS[s.provider].video(s);
-export const providerPage = (s) => PROVIDERS[s.provider].page(s);
-export const providerName = (s) => PROVIDERS[s.provider].name;
+export const videoAddress = (s) => PROVIDERS[s.provider]?.video(s) ?? PROVIDERS.embed.video(s);
+export const providerPage = (s) => PROVIDERS[s.provider]?.page(s) ?? PROVIDERS.embed.page(s);
+export const providerName = (s) => (s.basis === 'embed' ? `Embed` : PROVIDERS[s.provider]?.name || 'Unknown');
+/** Display name of one embed host ("VidLink"). */
+export const hostName = (host) => HOSTS[host]?.name || host;
 
 /** One plain sentence on why the title may be shown. */
 export function rightsNote(s, now = Date.now()) {
+  if (s.basis === 'embed') return 'Streamed by a third-party embed player. Lumina hosts no copy and makes no claim about its rights.';
   if (s.licence) return `${s.licence.credit}, licensed under ${s.licence.name}.`;
   const elsewhere = 'other countries have their own rules.';
   if (s.basis === 'us-government') return `Made by the United States government, whose works are in the public domain in the United States; ${elsewhere}`;
@@ -168,8 +223,12 @@ export function rightsNote(s, now = Date.now()) {
  * The source as the player's media record (the same shape as js/core/library.js makes). For a
  * series, `video` is the entry of its videos to play. Commons offers several sizes, and an older
  * kind of file for browsers without WebM; all of them are copies of the same file.
+ *
+ * An embed source (basis 'embed') gives kind 'embed': `players` lists the hosts to try in
+ * order. When the title also has a licensed file, it is offered as the last fallback.
  */
-export function mediaOf(s, video = null) {
+export function mediaOf(s, video = null, { season = null, episode = null } = {}) {
+  if (s.basis === 'embed') return embedMedia(s, season, episode);
   const v = video || s;
   const commons = v.provider === 'wikimedia-commons';
   const { copy, video: address } = PROVIDERS[v.provider];
@@ -183,16 +242,35 @@ export function mediaOf(s, video = null) {
   };
 }
 
+/** The embed players for a title or one episode, in order. `fallbacks` are the licensed copies, if any. */
+export function embedMedia(s, season = null, episode = null) {
+  const series = s.type === 'tv';
+  const se = series && Number.isInteger(season) ? season : null;
+  const ep = series && Number.isInteger(episode) ? episode : null;
+  const players = (s.providers || [])
+    .map((provider) => ({ provider, src: embedUrl(provider, { tmdbId: s.tmdbId, season: se, episode: ep }) }))
+    .filter((p) => p.src);
+  return {
+    id: `free-${s.tmdbId}${series && se !== null ? `-${episodeId(se, ep)}` : ''}`, titleId: `catalog-${series ? 'tv' : 'movie'}-${s.tmdbId}`,
+    episodeId: series && se !== null ? episodeId(se, ep) : null, role: 'main', kind: 'embed', src: players[0]?.src || null, provider: players[0]?.provider || null,
+    players,
+    fallbacks: (s.licensed ? [mediaOf(s.licensed)] : []).map((m) => ({ kind: m.kind, src: m.src, variants: m.variants, fallbacks: m.fallbacks })),
+    variants: [], resolutions: [], verified: true, audioTracks: [], audioFormats: [], subtitleTracks: [],
+    hdr: null, durationS: null, introStart: null, introEnd: null, creditsStart: null,
+  };
+}
+
 // ── In the browser ──
 let films = new Map();
 let shows = new Map();
+let embeds = new Map();
 let loading = null;
 
 /** Reads the list once. Without it nothing is playable: a source is never assumed. */
 export function loadSources() {
   loading ??= fetch('data/free-sources.json', { cache: 'no-cache' })
     .then((res) => (res.ok ? res.json() : null))
-    .then((data) => { films = readSources(data); shows = readShows(data); })
+    .then((data) => { films = readSources(data); shows = readShows(data); embeds = readEmbeds(data); })
     .catch((err) => {
       loading = null; // offline just now: look again next time
       console.warn('Could not read data/free-sources.json', err);
@@ -203,21 +281,28 @@ export function loadSources() {
 /**
  * The verified source of a catalogue item, once loadSources() has finished; otherwise null.
  * For a series it is the series' entry, which has at least one episode that plays.
+ * A licensed file (Archive, Commons) always comes first; a title without one that an embed
+ * host offers gets that embed entry (basis 'embed') instead.
  */
-export const sourceOf = (item) => ({ movie: films, tv: shows }[item?.type]?.get(Number(item.id)) || null);
+export const sourceOf = (item) => ({ movie: films, tv: shows }[item?.type]?.get(Number(item.id)) || embeds.get(Number(item?.id)) || null);
 export const allSources = (type = 'movie') => [...(type === 'tv' ? shows : films).values()];
+/** The embed entry of a catalogue item (also when it has a licensed file), or null. */
+export const embedOf = (item) => embeds.get(Number(item?.id)) || null;
 
 /** Whether a source is still there, from its provider's own record. → 'ok' | 'gone' | 'unknown' */
 export function stillThere(record, source) {
   if (!record || typeof record !== 'object') return 'unknown';
+  if (source.basis === 'embed') return 'unknown';
   return PROVIDERS[source.provider].state(record, source);
 }
 
 /**
  * Asks the provider about a source just before it plays. A video that has been taken down stops
- * here with a clear message; Lumina does not go looking for it anywhere else.
+ * here with a clear message; Lumina does not go looking for it anywhere else. An embed host is
+ * asked by the player itself, which tries its players in order and reports what happens.
  */
 export async function confirmSource(source, { fetchImpl = (...a) => fetch(...a) } = {}) {
+  if (source.basis === 'embed') return 'unknown';
   let state = 'unknown';
   try {
     const res = await fetchImpl(PROVIDERS[source.provider].record(source), { signal: AbortSignal.timeout(8000) });
@@ -228,3 +313,24 @@ export async function confirmSource(source, { fetchImpl = (...a) => fetch(...a) 
   if (state === 'gone') throw new ApiError(410, 'SOURCE_REMOVED', `The ${providerName(source)} no longer offers this video.`);
   return state;
 }
+
+// ── What viewers reported as broken (localStorage) ──
+// Kept per title and episode, per host: the player skips hosts reported broken here and the
+// report area (quality-panel.js) lists them.
+export const embedReports = {
+  all() { return store.get('embed.reports', {}) || {}; },
+  key(titleId, episodeId = null) { return `${titleId}${episodeId ? `::${episodeId}` : ''}`; },
+  broken(titleId, episodeId = null) { return this.all()[this.key(titleId, episodeId)] || {}; },
+  report(titleId, episodeId, provider, reason = 'reported') {
+    const all = this.all();
+    const k = this.key(titleId, episodeId);
+    all[k] = { ...(all[k] || {}), [provider]: { reason, at: new Date().toISOString(), count: ((all[k]?.[provider]?.count) || 0) + 1 } };
+    store.set('embed.reports', all);
+    return all[k];
+  },
+  clear(titleId, episodeId = null) {
+    const all = this.all();
+    delete all[this.key(titleId, episodeId)];
+    store.set('embed.reports', all);
+  },
+};

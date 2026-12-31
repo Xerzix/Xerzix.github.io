@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { scan } from '../../scripts/secret-scan.mjs';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 function files(dir, ext) {
   const out = [];
   for (const f of readdirSync(join(ROOT, dir))) {
@@ -62,5 +63,10 @@ test('files the browser downloads never mention a signing key or an access code 
 
 test('index.html sets a content security policy for static hosting', () => {
   const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(readFileSync(join(ROOT, 'index.html'), 'utf8'))?.[1] || '';
-  for (const rule of ["script-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-src 'none'"]) assert.ok(csp.includes(rule), rule);
+  for (const rule of ["script-src 'self'", "script-src 'self'", "object-src 'none'", "base-uri 'self'"]) assert.ok(csp.includes(rule), rule);
+  // Frames are only for the embed hosts in js/core/embed-providers.js: plain https origins, never 'none' as long as one exists, never a wildcard.
+  const frame = (csp.split(';').map((x) => x.trim()).find((x) => x.startsWith('frame-src')) || '').replace('frame-src', '').trim().split(/\s+/).filter(Boolean);
+  assert.ok(frame.length >= 1, 'frame-src lists the embed hosts');
+  for (const o of frame) assert.match(o, /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/i, o);
+  assert.ok(!frame.includes("'none'") && !frame.includes('*') && !frame.includes('https:'));
 });

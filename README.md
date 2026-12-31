@@ -71,6 +71,7 @@ For **Preview mode**, serve the repository root with any static file server (Git
 | `npm run admin:create -- <email>` | Create or promote an administrator |
 | `npm run library:check` | Check `data/library.json` for mistakes |
 | `npm run sources:check` | Ask the providers whether the free films and episodes are still there (`docs/FREE_SOURCES.md`) |
+| `npm run catalog:sync` | Refresh `data/catalog.json` and the embed list from TMDB (needs `TMDB_API_KEY` in the environment; `docs/EMBED_SOURCES.md`) |
 | `npm run video:connect -- <title id> <video source>` | Connect a video to a title (`docs/VIDEO_HOSTING.md`) |
 | `npm run secrets:scan [-- --history]` | Look for credentials in the files, or in the whole history |
 | `npm run catalog:export` | Write `data/catalog.json` (the Preview-mode snapshot) from the database |

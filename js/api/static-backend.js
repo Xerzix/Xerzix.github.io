@@ -11,7 +11,7 @@ import { composeFrontPage } from '../core/front-page.js';
 import { libraryTitles } from '../core/library.js';
 import { readLibrary } from '../core/library-stream.js';
 import { bus } from '../core/bus.js';
-import { catalogTitle, KEEP_AT_MOST_MS, parseCatalogId, REFRESH_AFTER_MS, savedItem } from '../core/catalog-title.js';
+import { catalogId, catalogTitle, KEEP_AT_MOST_MS, parseCatalogId, REFRESH_AFTER_MS, savedItem } from '../core/catalog-title.js';
 import { store } from '../core/storage.js';
 
 const DEFAULT_PREFS = {
@@ -103,6 +103,11 @@ function buildBackend(snapshot, library) {
   const titles = [...extra.titles, ...(snapshot.titles || []).filter((t) => !libraryIds.has(t.id))];
   const media = { ...snapshot.media, ...Object.fromEntries(extra.media.map((m) => [m.id, m])) };
   const byId = new Map(titles.map((t) => [t.id, t]));
+  // Synced TMDB titles of the snapshot (data/catalog.json): they have a catalogue id and are
+  // served the catalogue way (details, playback), not as Lumina's own titles.
+  const snapshotById = new Map((snapshot.titles || []).filter((t) => t.catalog).map((t) => [t.id, t]));
+  /** Lumina's own title (data/library.json or the seed), as opposed to a synced catalogue title of the snapshot. */
+  const isOwn = (id) => byId.has(id) && !snapshotById.has(id);
   // Built on the first search or browse, so a large catalog does not slow the front page down.
   let searchIndex = null;
   const index = () => (searchIndex ??= buildIndex(titles));
@@ -137,6 +142,49 @@ function buildBackend(snapshot, library) {
     return t;
   };
   const fromCatalog = async ({ type, id }) => (await import('./remote-catalog.js')).remoteCatalog.details(type, id);
+  /** A catalogue item (TMDB details shape) from the snapshot, for when the catalog service is not there. */
+  const itemOfSnapshot = (s) => {
+    const ref = parseCatalogId(s.id);
+    const img = (src, srcset) => (src ? { src, srcset: srcset || null } : null);
+    return {
+      id: ref.id, type: ref.type, title: s.title, originalTitle: s.originalTitle || null, overview: s.synopsis || '',
+      releaseDate: s.releaseDate || null, year: s.year ?? null, rating: s.viewerScore ?? null, voteCount: 0, genres: s.genres || [], originalLanguage: s.originalLanguage || null,
+      poster: img(s.poster, s.posterSrcset), backdrop: img(s.backdrop, s.backdropSrcset), runtimeMin: s.runtimeMin ?? null, seasonCount: s.seasonCount ?? null, episodeCount: s.episodeCount ?? null, certification: null,
+      seasons: (s.seasons || []).map((x) => ({ number: x.number, name: x.name || (x.number === 0 ? 'Specials' : `Season ${x.number}`), year: x.year ?? null, episodeCount: x.episodeCount ?? 0, overview: x.overview || '' })),
+      countries: [], spokenLanguages: [], directors: [], directorLabel: ref.type === 'movie' ? 'Director' : 'Created by', writers: [], cast: [], tagline: null, status: null,
+      homepage: null, tmdbUrl: `https://www.themoviedb.org/${ref.type}/${ref.id}`, recommendations: [], genreIds: [],
+    };
+  };
+  /** One catalogue item by its reference: the catalog service, or the snapshot when it cannot answer. */
+  async function itemOf(ref) {
+    try {
+      return await fromCatalog(ref);
+    } catch (err) {
+      const s = snapshotById.get(catalogId(ref));
+      if (s) return itemOfSnapshot(s);
+      throw err;
+    }
+  }
+  /** Every episode of an embed series, with names where the catalog service can give them. */
+  async function embedEpisodes(item) {
+    const out = [];
+    for (const s of (item.seasons || []).filter((x) => x.episodeCount > 0 || x.number === 0)) {
+      let list = [];
+      try { list = (await (await import('./remote-catalog.js')).remoteCatalog.season(item.id, s.number)).episodes || []; } catch { list = []; }
+      if (!list.length) list = Array.from({ length: s.episodeCount || 0 }, (_, k) => ({ number: k + 1, name: `Episode ${k + 1}`, overview: '', runtimeMin: null, still: null, airDate: null }));
+      for (const e of list) out.push({ id: `s${s.number}e${e.number}`, seasonNumber: s.number, number: e.number, name: e.name || `Episode ${e.number}`, synopsis: e.overview || '', runtimeMin: e.runtimeMin ?? null, still: e.still || null, airDate: e.airDate || null, hasMedia: true });
+    }
+    return out;
+  }
+  /** The seasons of an embed series in the shape catalogTitle() and the episodes drawer use. */
+  const embedSeasons = (item, episodes) => {
+    const by = new Map();
+    for (const e of episodes) {
+      if (!by.has(e.seasonNumber)) by.set(e.seasonNumber, { number: e.seasonNumber, name: e.seasonNumber ? `Season ${e.seasonNumber}` : 'Specials', synopsis: '', year: null, episodes: [] });
+      by.get(e.seasonNumber).episodes.push(e);
+    }
+    return [...by.values()];
+  };
   /** js/core/free-sources.js with its list loaded: the only titles of the full catalogue that play. */
   const freeSources = async () => {
     const free = await import('../core/free-sources.js');
@@ -158,27 +206,40 @@ function buildBackend(snapshot, library) {
   const titleOf = (id) => byId.get(id) || playedFilm(id);
   /** Any title that can have progress: Lumina's own, or a catalogue film with a verified source. */
   async function requirePlayable(id) {
-    if (byId.has(id)) return byId.get(id);
+    if (isOwn(id)) return byId.get(id);
     const ref = parseCatalogId(id);
     free ??= ref && await freeSources();
     if (!ref || !free.sourceOf(ref)) return requireTitle(id);
     return titleOf(id);
   }
-  /** Playback of a catalogue title from its verified source, or an error that says why not. */
+  /**
+   * Playback of a catalogue title from its source, or an error that says why not.
+   * A licensed file (Archive, Commons) plays as it always has. A title with an embed entry
+   * plays through the embed hosts; when it also has a licensed file, that file is the fallback
+   * the player switches to if every embed host fails.
+   */
   async function freePlayback(ref, titleId, wantedEpisode) {
     free ??= await freeSources();
-    const source = free.sourceOf(ref);
-    if (!source) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this title yet.');
-    const wanted = source.videos ? wantedVideo(source, titleId, wantedEpisode) : null;
-    const [film] = await Promise.all([
-      // The film can play without the catalogue: the source knows its title and year.
-      fromCatalog(ref).then((item) => ({ item: savedItem(item), savedAt: now() }), () => playedFilms()[titleId] || { item: savedItem({ ...ref, title: source.title, year: source.year }), savedAt: now() }),
-      free.confirmSource(wanted?.video || source),
-    ]);
-    const { item } = film;
+    const licensed = free.sourceOf(ref);
+    const embed = free.embedOf(ref);
+    const isEmbedOnly = licensed?.basis === 'embed';
+    const source = isEmbedOnly ? null : licensed;
+    const embeds = embed || (isEmbedOnly ? licensed : null);
+    if (!source && !embeds) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this title yet.');
+    const item = await itemOf(ref);
+    const film = { item: savedItem(item), savedAt: now() };
     const l = lib();
     l.films = { ...l.films, [titleId]: film };
     saveLib(l);
+    // An embed host is tried first; the licensed file (when there is one) is the fallback the
+    // player switches to if every host fails. A title with only a licensed file plays as before.
+    if (embeds) return embedPlayback({ ref, titleId, wantedEpisode, embed: embeds, item, licensed: source, l });
+    return licensedPlayback({ titleId, wantedEpisode, source, item, l });
+  }
+  /** A licensed file (Archive or Commons): the path every free title has always taken. */
+  async function licensedPlayback({ titleId, wantedEpisode, source, item, l }) {
+    const wanted = source.videos ? wantedVideo(source, titleId, wantedEpisode) : null;
+    await free.confirmSource(wanted?.video || source);
     const { seasons = [], ...title } = catalogTitle(item, source);
     const eps = seasons.flatMap((s) => s.episodes);
     const i = wanted ? source.videos.indexOf(wanted.video) : -1;
@@ -188,6 +249,36 @@ function buildBackend(snapshot, library) {
     // The second episode in a file starts where it begins, unless the viewer was further already.
     const resumeAt = Math.max(savedAt, wanted?.at || 0);
     return { titleId, title, episode, media: free.mediaOf(source, wanted?.video), next: eps[i + 1] && i >= 0 ? eps[i + 1] : null, previous: i > 0 ? eps[i - 1] : null, resumeAt };
+  }
+  /** A title reached through third-party embed hosts: every episode of a series can be asked for. */
+  async function embedPlayback({ ref, titleId, wantedEpisode, embed, item, licensed, l }) {
+    const series = ref.type === 'tv'; // the catalogue reference, not what the snapshot called it
+    let episodes = [];
+    if (series) {
+      episodes = (await embedEpisodes(item)).map((e) => ({ ...e, id: `s${e.seasonNumber}e${e.number}` }));
+    }
+    const { seasons = [], ...baseTitle } = catalogTitle(item, null);
+    const title = series ? { ...baseTitle, seasons: embedSeasons(item, episodes), playable: true } : { ...baseTitle, playable: true };
+    // Pick the episode: the one asked for, else where the viewer is in the series, else the first.
+    let episode = null;
+    let i = -1;
+    if (series && episodes.length) {
+      if (wantedEpisode) {
+        episode = episodes.find((e) => e.id === wantedEpisode) || null;
+        if (!episode) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this episode yet.');
+      } else {
+        const last = Object.values(l.progress).filter((p) => p.titleId === titleId).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+        const at = last ? episodes.findIndex((e) => e.id === last.episodeId) : -1;
+        episode = episodes[last?.completed ? at + 1 : at] || episodes[0];
+      }
+      i = episodes.indexOf(episode);
+    }
+    const media = free.mediaOf({ ...embed, basis: 'embed', licensed: licensed && licensed.basis !== 'embed' ? licensed : null },
+      null, episode ? { season: episode.seasonNumber, episode: episode.number } : {});
+    if (!media.players.length) throw new ApiError(404, 'MEDIA_UNAVAILABLE', 'No playable media is available for this title yet.');
+    const saved = l.progress[progressKey(titleId, episode?.id)];
+    const resumeAt = saved && !saved.completed ? saved.positionS : 0;
+    return { titleId, title, episode, media, next: i >= 0 ? episodes[i + 1] || null : null, previous: i > 0 ? episodes[i - 1] : null, resumeAt };
   }
   /** The video with an episode; without one, where the viewer is in the series. → { video, at } */
   function wantedVideo(show, titleId, id) {
@@ -207,7 +298,7 @@ function buildBackend(snapshot, library) {
     if (item && age < REFRESH_AFTER_MS) return item;
     let next = null;
     try {
-      next = savedItem(await fromCatalog(parseCatalogId(titleId)));
+      next = savedItem(await itemOf(parseCatalogId(titleId)));
     } catch {
       if (item && age < KEEP_AT_MOST_MS) return item;
     }
@@ -295,17 +386,24 @@ function buildBackend(snapshot, library) {
       },
       titles: async (q) => search(index(), { ...parseSearchParams(q || {}), q: '' }),
       title: async (id) => {
-        const ref = byId.has(id) ? null : parseCatalogId(id);
+        const ref = isOwn(id) ? null : parseCatalogId(id);
         if (!ref) return requireTitle(id);
-        const [item, { sourceOf }] = await Promise.all([fromCatalog(ref), freeSources()]);
-        return catalogTitle(item, sourceOf(item));
+        const [item, fr] = await Promise.all([itemOf(ref), freeSources()]);
+        const source = fr.sourceOf(item);
+        const title = catalogTitle(item, source);
+        // An embed series plays every episode: the episodes drawer lists them all.
+        if (source?.basis === 'embed' && item.type === 'tv') {
+          const episodes = (await embedEpisodes(item)).map((e) => ({ ...e, id: `s${e.seasonNumber}e${e.number}` }));
+          return { ...title, seasons: embedSeasons(item, episodes) };
+        }
+        return title;
       },
       similar: async (id) => {
-        const ref = byId.has(id) ? null : parseCatalogId(id);
+        const ref = isOwn(id) ? null : parseCatalogId(id);
         if (!ref) return { items: similarTitles(requireTitle(id), titles, 12) };
-        const [item, { sourceOf }] = await Promise.all([fromCatalog(ref), freeSources()]);
+        const [item, fr] = await Promise.all([itemOf(ref), freeSources()]);
         // Films that can be watched come first.
-        const items = item.recommendations.map((r) => catalogTitle(r, sourceOf(r)));
+        const items = item.recommendations.map((r) => catalogTitle(r, fr.sourceOf(r)));
         return { items: [...items.filter((t) => t.playable), ...items.filter((t) => !t.playable)].slice(0, 12) };
       },
       search: async (q) => search(index(), parseSearchParams(q || {})),
@@ -316,7 +414,7 @@ function buildBackend(snapshot, library) {
         return { genres: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)) };
       },
       playback: async (titleId, { episodeId, role } = {}) => {
-        const film = byId.has(titleId) || role === 'trailer' ? null : parseCatalogId(titleId);
+        const film = isOwn(titleId) || role === 'trailer' ? null : parseCatalogId(titleId);
         if (film) return freePlayback(film, titleId, episodeId);
         const t = requireTitle(titleId);
         const { seasons, credits, license, ...summary } = t;
@@ -362,7 +460,7 @@ function buildBackend(snapshot, library) {
       },
       watchlist: async () => {
         const items = await Promise.all([...lib().watchlist].sort((a, b) => a.sortOrder - b.sortOrder).map(async ({ item, savedAt, ...w }) => {
-          if (byId.has(w.titleId)) return { ...w, title: byId.get(w.titleId) };
+          if (isOwn(w.titleId)) return { ...w, title: byId.get(w.titleId) };
           if (!parseCatalogId(w.titleId)) return null;
           const fresh = await freshItem(w.titleId, item, savedAt);
           return fresh && { ...w, title: catalogTitle(fresh, (await freeSources()).sourceOf(fresh)) };
@@ -371,9 +469,9 @@ function buildBackend(snapshot, library) {
       },
       addToList: async (titleId, title) => {
         // A title of the full catalogue is saved with a small copy of its details.
-        const ref = byId.has(titleId) ? null : parseCatalogId(titleId);
+        const ref = isOwn(titleId) ? null : parseCatalogId(titleId);
         if (!ref) requireTitle(titleId);
-        const extra = ref ? { item: savedItem(title?.item || await fromCatalog(ref)), savedAt: now() } : {};
+        const extra = ref ? { item: savedItem(title?.item || await itemOf(ref)), savedAt: now() } : {};
         const l = lib();
         if (!l.watchlist.some((w) => w.titleId === titleId)) {
           const min = Math.min(0, ...l.watchlist.map((w) => w.sortOrder));

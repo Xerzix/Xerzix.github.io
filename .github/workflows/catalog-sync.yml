@@ -1,0 +1,46 @@
+name: Catalog sync
+
+# Refreshes data/catalog.json and the embed list in data/free-sources.json from TMDB, then
+# commits whatever changed. Needs one repository secret: TMDB_API_KEY (or TMDB_API_TOKEN).
+# docs/EMBED_SOURCES.md explains what happens here.
+on:
+  schedule:
+    - cron: '17 */6 * * *' # every 6 hours, a little past the hour
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit this job makes must not re-trigger CI on itself in a loop; it is a plain data commit.
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Sync the catalog and the embed sources
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TMDB_API_TOKEN: ${{ secrets.TMDB_API_TOKEN }}
+        run: node scripts/sync-catalog.mjs
+      - name: Commit changed data files
+        run: |
+          git config user.name "lumina-sync"
+          git config user.email "lumina-sync@users.noreply.github.com"
+          git add data/catalog.json data/free-sources.json data/sync-report.json
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+          else
+            git commit -m "Sync catalog from TMDB [skip ci]"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

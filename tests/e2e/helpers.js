@@ -1,18 +1,20 @@
 // E2E harness: a Lumina server on a temp database (server mode) and a plain static file
 // server over the repository (Preview mode, like GitHub Pages), plus a Chromium browser.
 import { createReadStream, existsSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
 import { startTestServer } from '../helpers/server.js';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.vtt': 'text/vtt' };
 
 export async function startStaticServer() {
   const server = createServer((req, res) => {
-    let p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
-    if (p.endsWith('/')) p += 'index.html';
+    // URL paths always start with '/', which path.join would treat as a root on Windows.
+    let p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '').replace(/^[/\\]+/, '');
+    if (p === '' || p.endsWith('/') || p.endsWith('\\')) p += 'index.html';
     const file = join(ROOT, p);
     if (!file.startsWith(ROOT) || !existsSync(file) || statSync(file).isDirectory()) {
       res.writeHead(404, { 'Content-Type': 'text/html' }).end('<h1>404</h1>');
@@ -26,7 +28,8 @@ export async function startStaticServer() {
 }
 
 export async function startBrowser() {
-  return chromium.launch();
+  // CHROME_PATH lets a machine without Playwright's own download use a system Chrome (same engine).
+  return chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 }
 
 /**
@@ -35,9 +38,10 @@ export async function startBrowser() {
  */
 export async function newPage(browser, { base, skipIntro = true, skipWho = true, viewport = { width: 1440, height: 900 }, reducedMotion = 'no-preference', cookies = [] } = {}) {
   const context = await browser.newContext({ viewport, ignoreHTTPSErrors: true, reducedMotion });
-  if (skipIntro) await context.addInitScript(() => localStorage.setItem('lumina.introSeen', '1'));
+  // Only the top document: a cross-origin frame (embed players, error pages) has no access to this origin's storage.
+  if (skipIntro) await context.addInitScript(() => { if (window === window.top) localStorage.setItem('lumina.introSeen', '1'); });
   // "Who's watching?" opens each browser session; most tests start past it.
-  if (skipWho) await context.addInitScript(() => sessionStorage.setItem('lumina.identityChosen', '1'));
+  if (skipWho) await context.addInitScript(() => { if (window === window.top) sessionStorage.setItem('lumina.identityChosen', '1'); });
   if (cookies.length) await context.addCookies(cookies.map((c) => ({ ...c, url: base })));
   // External media/font hosts are unreachable in CI sandboxes; fail them fast.
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());

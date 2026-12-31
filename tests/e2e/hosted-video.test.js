@@ -5,12 +5,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import worker from '../../workers/playback/index.js';
 import { startStaticServer, newPage } from './helpers.js';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const KEY = 'stand-in-cdn-key';
 const id = (n) => `1a2b3c4d-0000-4000-8000-00000000000${n}`;
 const VIDEOS = { [id(1)]: 'hanami', [id(2)]: 'garden-hours-s1e1', [id(3)]: 'garden-hours-s1e2' };
@@ -21,7 +22,7 @@ let browser;
 
 before(async () => {
   stat = await startStaticServer();
-  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 });
 after(async () => {
   await browser?.close();

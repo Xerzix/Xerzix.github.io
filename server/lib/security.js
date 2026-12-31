@@ -25,7 +25,7 @@ export function buildCsp() {
     `media-src 'self' blob: data: ${media}`,
     `connect-src 'self' ${media}`,
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    "frame-src https://vidlink.pro https://vidsrc.me https://vidsrc.sh https://vidsrc.su",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
