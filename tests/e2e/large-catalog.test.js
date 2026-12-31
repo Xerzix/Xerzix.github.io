@@ -9,6 +9,7 @@ import { startBrowser, startStaticServer, newPage } from './helpers.js';
 const library = JSON.parse(readFileSync(new URL('../../data/library.json', import.meta.url), 'utf8'));
 for (let i = 0; i < 2000; i++) library.titles.push({ ...library.titles[i % 49], id: `extra-${i}`, title: `Extra Title ${i}`, sections: [], featured: false, recentlyAdded: i === 1999, sampleProgress: undefined });
 const text = JSON.stringify(library);
+const SEED_SNAPSHOT = (() => { const c = JSON.parse(readFileSync(new URL('../../data/catalog.json', import.meta.url), 'utf8')); return { ...c, titles: (c.titles || []).filter((t) => !t.catalog) }; })();
 let stat;
 let proxy;
 let browser;
@@ -23,6 +24,11 @@ before(async () => {
       res.write(text.slice(0, 200_000));
       await new Promise((r) => { finish = r; });
       return res.end(text.slice(200_000));
+    }
+    if (req.url.startsWith('/data/catalog.json')) {
+      // Seed titles only: the synced snapshot would add rows the checks below do not expect.
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(SEED_SNAPSHOT));
     }
     const r = await fetch(stat.base + req.url);
     res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') });
