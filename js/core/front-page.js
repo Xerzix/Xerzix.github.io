@@ -40,21 +40,25 @@ export function composeFrontPage(titles, signals, library) {
   const since = Date.parse(library.addedAt || '') || Infinity;
   // Synced catalogue titles (data/catalog.json, written by scripts/sync-catalog.mjs): they are
   // not in library.json, so they fill the rows the front page is for — trending, new releases
-  // and recent arrivals — by the lists they were on when they were synced.
-  const synced = titles.filter((t) => t.item?.catalog);
+  // and recent arrivals — by the lists they were on when they were synced. A snapshot entry is
+  // a summary with "catalog" and "lists" at its top level; a catalogue detail has them on "item".
+  const metaOf = (t) => (t.item?.catalog ? t.item : t);
+  const isSynced = (t) => !known.has(t.id) && (t.catalog === true || t.item?.catalog === true);
+  const listsOf = (t) => metaOf(t).lists || [];
+  const synced = titles.filter(isSynced);
   const newer = [
     ...titles.filter((t) => !known.has(t.id) && Date.parse(t.addedAt) > since).sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt)),
     ...synced.filter((t) => Date.parse(t.addedAt) > since),
   ].map((title) => ({ title }));
   const syncedTrending = synced
-    .filter((t) => (t.item.lists || []).includes('trending'))
-    .sort((a, b) => ((b.item.hot ?? 0) - (a.item.hot ?? 0)) || Date.parse(b.addedAt || 0) - Date.parse(a.addedAt || 0))
+    .filter((t) => listsOf(t).includes('trending'))
+    .sort((a, b) => ((metaOf(b).hot ?? 0) - (metaOf(a).hot ?? 0)) || Date.parse(b.addedAt || 0) - Date.parse(a.addedAt || 0))
     .map((title) => ({ title }));
   const syncedNew = synced
-    .filter((t) => (t.item.lists || []).includes('new-releases') || (t.item.lists || []).includes('now-playing') || (t.item.lists || []).includes('airing-today'))
+    .filter((t) => listsOf(t).includes('new-releases') || listsOf(t).includes('now-playing') || listsOf(t).includes('airing-today'))
     .sort((a, b) => Date.parse(b.releaseDate || 0) - Date.parse(a.releaseDate || 0))
     .map((title) => ({ title }));
-  const syncedPopular = (type) => synced.filter((t) => t.type === type && ((t.item.lists || []).includes('popular') || (t.item.lists || []).includes('top-rated'))).map((title) => ({ title }));
+  const syncedPopular = (type) => synced.filter((t) => t.type === type && (listsOf(t).includes('popular') || listsOf(t).includes('top-rated'))).map((title) => ({ title }));
   // The newest releases the sync brought in, by release date: omitted while there are none.
   const YEAR = 365 * 86_400_000;
   const now = Date.now();
