@@ -10,6 +10,7 @@ import { gotoView, newPage, sessionCookie, startApp, startBrowser, startStaticSe
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const CLIP = readFileSync(new URL('../../media/test-fixtures/progressive/p360.webm', import.meta.url));
+const SEED_SNAPSHOT = (() => { const c = JSON.parse(readFileSync(new URL('../../data/catalog.json', import.meta.url), 'utf8')); return { ...c, titles: (c.titles || []).filter((t) => !t.catalog) }; })();
 const SERVICE = 'https://catalog.test';
 const movies = library.filter((t) => t.type === 'movie');
 const shows = library.filter((t) => t.type === 'series');
@@ -38,6 +39,9 @@ async function open(path, options = {}) {
   await page.route('**/data/catalog-service.json', (r) => r.fulfill({ json: { service: options.service === undefined ? SERVICE : options.service } }));
   // The free films are a list of made-up ones here, and the Archive is a stand-in with one short clip.
   await page.route('**/data/free-sources.json', (r) => r.fulfill({ json: { checkedAt: '2026-12-30', movies: options.sources || [], shows: options.shows || [] } }));
+  // The snapshot holds synced titles from the catalog-sync workflow; these tests are about the
+  // seed titles and the full-catalogue service, so serve the seed titles only.
+  await page.route('**/data/catalog.json', (r) => r.fulfill({ json: options.snapshot || SEED_SNAPSHOT }));
   page.archive = [];
   await page.route('https://archive.org/**', (r) => {
     const { pathname } = new URL(r.request().url());

@@ -2,10 +2,18 @@
 // fallback, hover details, navigation, phones, and no technical wording.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { startBrowser, startStaticServer, newPage } from './helpers.js';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+// The base rows. "New Releases" is added when the synced catalog snapshot holds titles released
+// in the last year (data/catalog.json, written by the catalog-sync workflow).
 const ROWS = ['Lumina Selects', 'Recently Added', 'Trending Movies', 'Popular TV Shows', 'Popular Movies', 'Continue Watching', 'Recommended for You'];
+const hasNewReleases = () => {
+  const snapshot = JSON.parse(readFileSync(new URL('../../data/catalog.json', import.meta.url), 'utf8'));
+  const now = Date.now();
+  return (snapshot.titles || []).some((t) => t.catalog && t.releaseDate && now - Date.parse(t.releaseDate) <= 365 * 86_400_000 && Date.parse(t.releaseDate) <= now);
+};
 let stat;
 let browser;
 before(async () => {
@@ -28,14 +36,16 @@ async function openHome({ artwork = true, ...options } = {}) {
 
 test('all sections appear in order; every card names its title, year, type and rating', async () => {
   const page = await openHome();
-  assert.deepEqual(await page.locator('.lm-row h2').allTextContents(), ROWS);
+  const expected = hasNewReleases() ? [...ROWS.slice(0, 2), 'New Releases', ...ROWS.slice(2)] : ROWS;
+  assert.deepEqual(await page.locator('.lm-row h2').allTextContents(), expected);
   const cards = await page.$$eval('.lm-row[data-variant="poster"] .lm-card', (els) => els.map((e) => ({
-    title: e.querySelector('.lm-card__title').textContent, sub: e.querySelector('.lm-card__sub').textContent, img: !!e.querySelector('.lm-card__art img'),
+    title: e.querySelector('.lm-card__title').textContent, sub: e.querySelector('.lm-card__sub').textContent, img: !!e.querySelector('.lm-card__art img'), catalog: (e.getAttribute('data-title-id') || '').startsWith('catalog-'),
   })));
   assert.ok(cards.length >= 50);
   for (const c of cards) {
     assert.ok(c.title && c.img, c.title);
-    assert.match(c.sub, /^(19|20)\d\d · (Movie|Series)(PG|PG-13|R|TV-14|TV-MA)$/, c.title);
+    // Synced titles of the full catalog arrive without an age rating; Lumina's own always carry one.
+    assert.match(c.sub, c.catalog ? /^(19|20)\d\d · (Movie|Series)((PG|PG-13|R|TV-14|TV-MA|TV-G|G|PG|NR|TV-PG|TV-Y7|TV-Y|NC-17)?)$/ : /^(19|20)\d\d · (Movie|Series)(PG|PG-13|R|TV-14|TV-MA)$/, c.title);
   }
   assert.deepEqual(page.errors, []);
   await page.context().close();
