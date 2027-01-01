@@ -2,11 +2,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkHost, embedUrl, FRAME_ORIGINS, HOSTS, HOST_ORDER, isHost } from '../../js/core/embed-providers.js';
+import { checkHost, embedUrl, FRAME_ORIGINS, HOSTS, HOST_ORDER, isHost, sandboxed } from '../../js/core/embed-providers.js';
 import { embedMedia, embedOf, embedReports, episodesOf, mediaOf, readEmbeds, sourceOf, sourceProblem } from '../../js/core/free-sources.js';
 import { format } from '../../scripts/free-sources.mjs';
 
 const entry = (o = {}) => ({ tmdbId: 550, type: 'movie', provider: 'vidlink', checkedAt: '2026-12-31T00:00:00Z', title: 'Fight Club', year: 1999, ...o });
+
+test('VidLink runs without the sandbox attribute; the other hosts are sandboxed', () => {
+  // VidLink refuses to play in a sandboxed frame ("Please Disable Sandbox"), so its entry is
+  // the one with sandbox: false. A host that does not say defaults to sandboxed.
+  assert.equal(HOSTS.vidlink.sandbox, false);
+  assert.equal(sandboxed('vidlink'), false);
+  for (const host of HOST_ORDER.filter((h) => h !== 'vidlink')) {
+    assert.notEqual(HOSTS[host].sandbox, false, host);
+    assert.equal(sandboxed(host), true, host);
+  }
+  // Unlisted hosts are not trusted to run unsandboxed.
+  assert.equal(sandboxed('unknown.host'), true);
+  assert.equal(sandboxed('constructor'), true);
+});
 
 test('every host builds an address only on its own origin, from numbers alone', () => {
   assert.ok(HOST_ORDER.length >= 1);

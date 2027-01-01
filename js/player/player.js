@@ -25,7 +25,7 @@ import * as H from './helpers.js';
 import { artImg } from '../ui/artwork.js';
 import { EmbedController } from './embed.js';
 import { embedReports, hostName } from '../core/free-sources.js';
-import { HOSTS } from '../core/embed-providers.js';
+import { HOSTS, sandboxed } from '../core/embed-providers.js';
 
 const HIDE_AFTER_MS = 3000;
 const SAVE_EVERY_MS = 10_000;
@@ -517,7 +517,7 @@ export class LuminaPlayer {
       },
     });
     this.embed = ctl;
-    ctl.mount(this.embedHost, { src: next.src, origin: next.origin, durationS: mediaDurationOf(this.playback), startAt: this.embedTime });
+    ctl.mount(this.embedHost, { src: next.src, origin: next.origin, sandbox: sandboxed(next.provider), durationS: mediaDurationOf(this.playback), startAt: this.embedTime });
     this.menus.quality?.refresh();
     this.updateQualityUi();
   }
