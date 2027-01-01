@@ -1,7 +1,8 @@
-// The embed player: a third-party host's page in a sandboxed iframe, inside Lumina's own
-// player chrome. Nothing here knows which host it is talking to — js/core/embed-providers.js
-// built the address. This class only mounts it, listens for the events a host may post, and
-// keeps an estimated position for "Continue Watching" when it does not post any.
+// The embed player: a third-party host's page in an iframe, inside Lumina's own player
+// chrome. Nothing here knows which host it is talking to — js/core/embed-providers.js built
+// the address and says whether the host runs sandboxed. This class only mounts it, listens
+// for the events a host may post, and keeps an estimated position for "Continue Watching"
+// when it does not post any.
 //
 // The player decides what to try next: the next host, then the licensed fallback, then the
 // clear message. This class reports every failure with a short reason.
@@ -36,8 +37,10 @@ export class EmbedController {
   /**
    * Mounts one host's player into `container`. `origin` is the host's own origin (from the
    * provider table): only messages from it are trusted. `startAt` is where the estimate starts.
+   * `sandbox` is the host's setting from the table: false mounts the frame without the
+   * sandbox attribute.
    */
-  mount(container, { src, origin, durationS = 0, startAt = 0 }) {
+  mount(container, { src, origin, sandbox = true, durationS = 0, startAt = 0 }) {
     this.destroy();
     this.dead = false;
     this.loaded = false;
@@ -55,7 +58,13 @@ export class EmbedController {
     // Scripts and same-origin are needed for any player to work (hosts keep their session in
     // their own storage); the rest is left out so the host cannot navigate the page, open
     // popups the viewer did not ask for, or run plugins.
-    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
+    //
+    // The attribute is optional because not every host runs sandboxed: VidLink checks for it
+    // and refuses to play ("Please Disable Sandbox"), so its frame is mounted without one. Where
+    // the sandbox is off, the Content-Security-Policy frame-src allowlist (index.html and
+    // server/lib/security.js) still limits which origins a frame can come from, and the same
+    // allow= attribute is always set so autoplay and full screen keep working.
+    if (sandbox !== false) frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
     frame.addEventListener('load', this.onLoad, { once: true });
     frame.addEventListener('error', this.onError);
     this.frame = frame;

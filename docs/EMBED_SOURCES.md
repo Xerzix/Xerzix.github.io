@@ -45,11 +45,19 @@ Without a credential it writes the reason into `data/sync-report.json` and exits
 
 **Verified live on 31 December 2026** (same user agent as the health check; each returned HTTP 200 with a player in the body, for both a film and a TV episode):
 
-| Host | Entry | Address | Kept because |
-|---|---|---|---|
-| VidLink | `vidlink` | `https://vidlink.pro/movie/{tmdb}` · `/tv/{tmdb}/{s}/{e}` | 200 in 0.2–0.4 s; a server-rendered page naming the title and its player. A title it does not know answers 500. |
-| VidSrc (vidsrc.me) | `vidsrc.me` | `https://vidsrc.me/embed/movie?tmdb={tmdb}` · `/embed/tv?tmdb={tmdb}&season={s}&episode={e}` | Redirects to `vidsrc.sh` and returns 200 with `id="player_iframe"` and its `vs_src.php` player. |
-| VidSrc SU | `vidsrc.su` | `https://vidsrc.su/embed/movie/{tmdb}` · `/embed/tv/{tmdb}/{s}/{e}` | 200 with the single-page player shell (`id="root"`, `player-vendor` bundle); 0.2–0.5 s. |
+| Host | Entry | Address | Sandbox | Kept because |
+|---|---|---|---|---|
+| VidLink | `vidlink` | `https://vidlink.pro/movie/{tmdb}` · `/tv/{tmdb}/{s}/{e}` | **off** (`sandbox: false`) — VidLink detects the sandbox attribute and shows "Please Disable Sandbox" instead of playing, so its frame is mounted without one | 200 in 0.2–0.4 s; a server-rendered page naming the title and its player. A title it does not know answers 500. |
+| VidSrc (vidsrc.me) | `vidsrc.me` | `https://vidsrc.me/embed/movie?tmdb={tmdb}` · `/embed/tv?tmdb={tmdb}&season={s}&episode={e}` | on (`sandbox: true`) — `allow-scripts allow-same-origin allow-forms allow-presentation` | Redirects to `vidsrc.sh` and returns 200 with `id="player_iframe"` and its `vs_src.php` player. |
+| VidSrc SU | `vidsrc.su` | `https://vidsrc.su/embed/movie/{tmdb}` · `/embed/tv/{tmdb}/{s}/{e}` | on (`sandbox: true`) — `allow-scripts allow-same-origin allow-forms allow-presentation` | 200 with the single-page player shell (`id="root"`, `player-vendor` bundle); 0.2–0.5 s. |
+
+**Sandbox.** Each host's `sandbox` field in `js/core/embed-providers.js` decides whether the player
+adds the `sandbox` attribute to its iframe; unset means on. **VidLink requires no sandbox** and is
+the only host with it off. Turning it off weakens isolation for that host only: the
+Content-Security-Policy `frame-src` allowlist (`index.html`, `server/lib/security.js`) still limits
+which origins a frame can come from, and the iframe still gets `allow="autoplay; fullscreen;
+encrypted-media; picture-in-picture"`, `allowfullscreen` and `referrerpolicy="origin"`. Do not turn
+it off for the other hosts unless one is shown to refuse a sandboxed frame.
 
 **Dropped after checking — not in the table:**
 
@@ -73,6 +81,7 @@ The test machine reached `vidsrc.me`/`vidsrc.sh`, `vidlink.pro`, `vidsrc.su` and
    'example.host': {
      name: 'Example',
      origin: 'https://example.host',
+     sandbox: true,                                     // omit = sandboxed; false only if the host refuses to play sandboxed
      url: (id, season, episode) => (season === null
        ? `https://example.host/e/movie/${num(id)}`
        : `https://example.host/e/tv/${num(id)}/${num(season)}/${num(episode)}`),
@@ -80,7 +89,7 @@ The test machine reached `vidsrc.me`/`vidsrc.sh`, `vidlink.pro`, `vidsrc.su` and
    },
    ```
 
-   Use `num()` for every number so nothing from a catalogue can leave the host. Put it where it should be tried (top = first).
+   Use `num()` for every number so nothing from a catalogue can leave the host. Put it where it should be tried (top = first). Leave `sandbox` on (or unset) unless the host shows it will not play in a sandboxed frame — only VidLink needs `sandbox: false`.
 2. Add its origins to the site's Content Security Policy `frame-src`: **index.html** (line with `frame-src`) and `server/lib/security.js`. The list is `FRAME_ORIGINS` in the same module; `tests/unit/embed-providers.test.js` checks the page's policy covers every host.
 3. Test it: `node --input-type=module -e "import { checkHost } from './js/core/embed-providers.js'; console.log(await checkHost('example.host', { tmdbId: 550 }))"`. It must return `ok: true`.
 4. Run the sync once (`workflow_dispatch`) or locally. New titles are added to `"embeds"` on the next run, in table order.
@@ -102,7 +111,7 @@ In `data/free-sources.json`, under `"embeds"`:
 ## 4. How the player behaves
 
 - A synced title with an embed entry opens `/watch/catalog-…`; `js/api/static-backend.js` returns `media.kind = 'embed'` with `players: [{ provider, src }, …]`.
-- `js/player/embed.js` mounts each host in a sandboxed `<iframe>` (`allow="autoplay; fullscreen; encrypted-media; picture-in-picture"`, `allowfullscreen`, `referrerpolicy="origin"`, `sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"`) inside Lumina's own chrome.
+- `js/player/embed.js` mounts each host in an `<iframe>` (`allow="autoplay; fullscreen; encrypted-media; picture-in-picture"`, `allowfullscreen`, `referrerpolicy="origin"`) inside Lumina's own chrome. The host runs sandboxed (`sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"`) unless its table entry says `sandbox: false` — currently only VidLink, which refuses to play sandboxed.
 - Hosts are tried in order. A host that does not load within 18 s, or posts an `error`, is skipped for the next; the viewer is told which one is being tried.
 - Progress: if the host posts `timeupdate` / `ended` messages they are used; otherwise a timer estimates the position from the time the frame loaded, so **Continue Watching** still works. Seeking happens inside the host's own controls.
 - The **Source** button (where Quality would be) lists every host that answered, and **Report … as broken** saves the report in `localStorage` (`lumina.embed.reports`) and moves on; a reported host is tried last on this device. The download button and subtitles button are hidden — the host's frame has its own.

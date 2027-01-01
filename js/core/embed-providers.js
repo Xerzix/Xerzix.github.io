@@ -19,6 +19,9 @@ export const HOSTS = {
   vidlink: {
     name: 'VidLink',
     origin: 'https://vidlink.pro',
+    // VidLink checks for the sandbox attribute and shows "Please Disable Sandbox" instead of
+    // playing. Its frame is mounted without one.
+    sandbox: false,
     url: (id, season, episode) => (season === null || season === undefined
       ? `https://vidlink.pro/movie/${num(id)}`
       : `https://vidlink.pro/tv/${num(id)}/${num(season)}/${num(episode)}`),
@@ -29,6 +32,7 @@ export const HOSTS = {
   'vidsrc.me': {
     name: 'VidSrc',
     origin: 'https://vidsrc.me',
+    sandbox: true,
     // vidsrc.me redirects to vidsrc.sh, so the player page that actually loads is there.
     origins: ['https://vidsrc.sh'],
     url: (id, season, episode) => (season === null || season === undefined
@@ -40,6 +44,7 @@ export const HOSTS = {
   'vidsrc.su': {
     name: 'VidSrc SU',
     origin: 'https://vidsrc.su',
+    sandbox: true,
     url: (id, season, episode) => (season === null || season === undefined
       ? `https://vidsrc.su/embed/movie/${num(id)}`
       : `https://vidsrc.su/embed/tv/${num(id)}/${num(season)}/${num(episode)}`),
@@ -47,6 +52,12 @@ export const HOSTS = {
     ok: (body) => /player-vendor/.test(body) && /id="root"/.test(body),
   },
 };
+
+/**
+ * Whether the player mounts this host's frame with the sandbox attribute. Hosts do unless the
+ * table says otherwise: a host that refuses to run sandboxed gets no attribute (see embed.js).
+ */
+export const sandboxed = (provider) => HOSTS[provider]?.sandbox !== false;
 
 /** Host names in the order the player should try them. */
 export const HOST_ORDER = Object.keys(HOSTS);

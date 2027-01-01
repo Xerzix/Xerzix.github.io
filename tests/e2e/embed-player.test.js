@@ -59,7 +59,8 @@ test('a synced film plays in the embed iframe, inside Lumina’s own chrome', as
   assert.equal(await frame.getAttribute('allow'), 'autoplay; fullscreen; encrypted-media; picture-in-picture');
   assert.equal(await frame.getAttribute('referrerpolicy'), 'origin');
   assert.ok(await frame.getAttribute('allowfullscreen') !== null);
-  assert.ok((await frame.getAttribute('sandbox')).includes('allow-scripts'));
+  // VidLink refuses to run sandboxed ("Please Disable Sandbox"): its frame has no sandbox attribute.
+  assert.equal(await frame.getAttribute('sandbox'), null);
   await page.waitForFunction(() => document.querySelector('.lm-player')?.dataset.state === 'playing' || document.querySelector('.lm-player')?.dataset.state === 'ready', null, { timeout: 10_000 });
   assert.equal(await page.getAttribute('.lm-player', 'data-engine'), 'embed');
   assert.equal(await page.locator('.lm-player__title').textContent(), 'Synced Film');
@@ -76,8 +77,37 @@ test('a host that does not load falls through to the next one in the list', asyn
   const page = await open('/watch/catalog-movie-3131', { failHosts: ['vidlink.pro'] });
   await page.waitForFunction(() => document.querySelector('.lm-player__embed iframe')?.src.includes('vidsrc.me'), null, { timeout: 25_000 });
   assert.equal(await page.getAttribute('.lm-player', 'data-embed-provider'), 'vidsrc.me');
+  // The hosts marked sandbox: true keep the sandbox attribute and its tokens.
+  const sandbox = await page.locator('.lm-player__embed iframe').getAttribute('sandbox');
+  for (const token of ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-presentation']) assert.ok(sandbox.split(' ').includes(token), `${token} in ${sandbox}`);
   await page.waitForFunction(() => document.querySelector('.lm-player')?.dataset.state === 'playing' || document.querySelector('.lm-player')?.dataset.state === 'ready', null, { timeout: 10_000 });
   assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('the iframe is sandboxed unless the host’s setting is false', async () => {
+  // Mounts the controller directly: an unset sandbox option is sandboxed, sandbox: true is
+  // sandboxed with the same tokens, and sandbox: false sets no attribute (the allow attribute
+  // is still there for autoplay and full screen).
+  const page = await open('/');
+  const result = await page.evaluate(async () => {
+    const { EmbedController } = await import('./js/player/embed.js');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const frames = [
+      new EmbedController({}).mount(host, { src: '/data/catalog-service.json' }),
+      new EmbedController({}).mount(host, { src: '/data/catalog-service.json', sandbox: true }),
+      new EmbedController({}).mount(host, { src: '/data/catalog-service.json', sandbox: false }),
+    ];
+    const out = frames.map((f) => ({ sandbox: f.getAttribute('sandbox'), allow: f.getAttribute('allow'), referrerpolicy: f.getAttribute('referrerpolicy') }));
+    host.remove();
+    return out;
+  });
+  assert.equal(result[0].sandbox, 'allow-scripts allow-same-origin allow-forms allow-presentation');
+  assert.equal(result[1].sandbox, 'allow-scripts allow-same-origin allow-forms allow-presentation');
+  assert.equal(result[2].sandbox, null);
+  for (const f of result) assert.equal(f.allow, 'autoplay; fullscreen; encrypted-media; picture-in-picture');
+  assert.equal(result[2].referrerpolicy, 'origin');
   await page.context().close();
 });
 
