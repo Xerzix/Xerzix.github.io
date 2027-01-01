@@ -3,6 +3,7 @@ import { api } from '../api/client.js';
 import { session } from './session.js';
 import { ownMatcher } from './catalog-feed.js';
 import { loadSources } from './free-sources.js';
+import { parseCatalogId } from './catalog-title.js';
 
 /** A kids profile, or any profile with a maturity limit. */
 export const isLimitedProfile = () => !!session.profile?.isKids || (session.profile?.maxAge ?? null) !== null;
@@ -25,7 +26,12 @@ export async function hasFullCatalog() {
 const KEEP_MS = 5 * 60_000;
 const loaded = new Map();
 
-/** Every Lumina title of one type ('movie' | 'series'), editor's order first: { titles, match }. */
+/**
+ * Every Lumina title of one type ('movie' | 'series'), editor's order first: { titles, match }.
+ * A synced title of the snapshot (data/catalog.json) is listed by the catalogue under its
+ * catalogue id ("catalog-movie-550"): it is not one of Lumina's own and must not match itself,
+ * or its catalogue page would redirect to /title/catalog-… and back.
+ */
 export function ownTitles(type) {
   const key = `${session.profile?.id || ''}|${type}`;
   const hit = loaded.get(key);
@@ -33,11 +39,13 @@ export function ownTitles(type) {
   const value = (async () => {
     const page = (n) => api.catalog.titles({ type, sort: 'relevance', page: n, pageSize: 100 });
     const first = await page(1);
-    const titles = [...first.items];
-    for (let n = 2; titles.length < first.total; n++) {
+    const own = (t) => !parseCatalogId(t.id);
+    const titles = first.items.filter(own);
+    for (let n = 2, got = first.items.length; got < first.total; n++) {
       const { items } = await page(n);
       if (!items.length) break;
-      titles.push(...items);
+      got += items.length;
+      titles.push(...items.filter(own));
     }
     return { titles, match: ownMatcher(titles) };
   })();
