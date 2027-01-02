@@ -1,14 +1,14 @@
 {
- "ranAt": "2027-01-02T06:33:42.056Z",
- "durationMs": 31817,
- "requests": 176,
+ "ranAt": "2027-01-02T18:28:54.268Z",
+ "durationMs": 21145,
+ "requests": 174,
  "counts": {
-  "added": 3,
-  "updated": 241,
+  "added": 25,
+  "updated": 217,
   "removed": 0,
-  "kept": 284,
-  "total": 291,
-  "embeds": 471
+  "kept": 309,
+  "total": 316,
+  "embeds": 465
  },
  "errors": [],
  "providers": {
@@ -18,12 +18,12 @@
    "checks": [
     {
      "status": 200,
-     "ms": 385,
+     "ms": 440,
      "reason": null
     },
     {
      "status": 200,
-     "ms": 247,
+     "ms": 137,
      "reason": null
     }
    ]
@@ -34,12 +34,12 @@
    "checks": [
     {
      "status": 200,
-     "ms": 466,
+     "ms": 439,
      "reason": null
     },
     {
      "status": 200,
-     "ms": 173,
+     "ms": 208,
      "reason": null
     }
    ]
@@ -50,12 +50,12 @@
    "checks": [
     {
      "status": 200,
-     "ms": 539,
+     "ms": 351,
      "reason": null
     },
     {
      "status": 200,
-     "ms": 206,
+     "ms": 163,
      "reason": null
     }
    ]
